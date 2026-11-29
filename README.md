@@ -81,7 +81,7 @@ true = :crypto.verify(:mldsa87, :none, BeamMCP.Connectome.Canonical.encode!(grap
 - **Where it runs.** OTP 28.1 or later, with `:crypto` linked to OpenSSL 3.5 or later
   (`:mldsa87 in :crypto.supports(:public_keys)`). OTP 27, or an OTP linked to an older
   OpenSSL, answers every call `{:error, :crypto_refused}`. CI runs the ML-DSA tests on the
-  box leg (OTP 28.5.0.8 on Ubuntu 26.04's arm64 runner, OpenSSL 3.5.5) and fails that leg if
+  box leg (OTP 28.5.0.9 on Ubuntu 26.04's arm64 runner, OpenSSL 3.5.5) and fails that leg if
   `:crypto` does not offer the algorithm.
 - **FIPS mode** with a provider that approves ML-DSA needs `default_properties = fips=yes` in
   OpenSSL's own configuration; OTP's `fips_mode` alone leaves the signature unavailable. No
