@@ -84,13 +84,22 @@ checks only its own, before returning it), or decide what a signature authorizes
 Advisories are published from this repository's GitHub Security Advisories. CVE IDs come from
 the [Erlang Ecosystem Foundation's CNA](https://cna.erlef.org/), the CVE Numbering Authority for
 every active package on hex.pm (GitHub is a CNA too, and does not assign for a package another CNA
-covers). An advisory that warrants one gets one before publication; Critical and High always do.
+covers). An advisory that warrants one is requested before publication; Critical and High always are.
+Whether it qualifies is the CNA's decision.
 The EEF CNA's points of contact (@IngelaAndin, @maennchen, @voltone) are added to the draft
 advisory as collaborators, the CVE is left as "request later", and the ID they assign is entered
 as an existing CVE ([their maintainer process](https://cna.erlef.org/maintainer-process)).
-`0.2.1`'s advisory was first requested from GitHub, which cannot assign it, and was then
-requested from the EEF CNA. Published advisories reach
-the GitHub Advisory Database and OSV, which `mix hex.audit` reads.
+Published advisories reach the GitHub Advisory Database and OSV, which `mix hex.audit` reads.
+
+## Published advisories
+
+| advisory | severity | CVE | fixed in | what |
+|---|---|---|---|---|
+| [GHSA-mqx9-mg7p-vxf3](https://github.com/ScriptKittyOS/beam_mcp_signer/security/advisories/GHSA-mqx9-mg7p-vxf3) | Medium | none: the EEF CNA found it does not qualify (it is logged only to the host, which already holds the key) | `0.2.1` | the private key could be printed in an exception report |
+
+A CVE was first requested from GitHub, which cannot assign it for a hex.pm package, and then
+from the EEF CNA, which found on 2026-10-08 that it does not qualify, since no security boundary
+is crossed. The advisory stands as published.
 
 ## Out of scope
 
