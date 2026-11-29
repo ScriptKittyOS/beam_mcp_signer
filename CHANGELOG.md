@@ -7,7 +7,7 @@ SPDX-License-Identifier: Apache-2.0
 
 ## [Unreleased]
 
-## [0.3.0] - 2026-10-21
+## [0.3.0] - 2026-11-29
 
 Three modules added, ML-DSA-87 among them; nothing an `0.2` host calls changes. `Ed25519` and
 core's `BeamMCP.Signer` behaviour are as they were, so moving is the requirement alone:
