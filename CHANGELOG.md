@@ -7,6 +7,12 @@ SPDX-License-Identifier: Apache-2.0
 
 ## [Unreleased]
 
+### Changed: patched OTP floors (instruments; no public entry)
+
+- `tools/otp-floors` moves every line to the releases of 2026-11-24, as beam_mcp's does:
+  27.3.4.20, 28.5.0.9 and 29.1.3, which fix ten EEF CNA advisories (five in the runtime itself;
+  CVE-2026-124286 is a critical TLS 1.2 client defect). The box leg runs 28.5.0.9.
+
 ### Added: a weekly advisory watch on main (instruments; no public entry)
 
 - `.github/workflows/advisory-watch.yml` reads the lock on `main` every Monday, and by hand,
