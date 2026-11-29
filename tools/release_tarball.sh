@@ -18,22 +18,39 @@
 # to reproduce a release's checksum. The same script as beam_mcp's tools/release_tarball.sh,
 # where the measurements behind it are recorded (docs/provenance.md there).
 #
-# What it does not do: pin Hex. Needs bash, git, and sha256sum or shasum.
+# ONE HEX FOR EVERY SEAT, READ FROM tools/hex-version. Hex 2.5.2 and later (hex_core 0.20) sort
+# the tarball's entries and its metadata `files` list, so one commit gives a different checksum
+# under 2.5.1 and under 2.5.2 or later (measured in beam_mcp, 2026-10-19). Unpinned, the 0.3.0
+# tag's provenance run built e6a51240... with Hex 2.7.0 where the publisher's Hex 2.5.1 built and
+# published 537ae038... from the same tree (2026-11-29). So the publisher and CI build with the
+# Hex this file names, and the script refuses any other with the command that installs it.
+# RELEASE_HEX=<version> overrides the pin to reproduce a release built with another Hex.
+# Needs bash, git, and sha256sum or shasum.
 set -euo pipefail
 ref=${1:?ref (a tag or commit)}; out=${2:?output tarball path}; publish=${3:-}
 [ -z "$publish" ] || [ "$publish" = "--publish" ] || { echo "third argument is --publish or nothing" >&2; exit 2; }
 case "$out" in /*) ;; *) out="$PWD/$out" ;; esac
 sha256() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
 root=$(git rev-parse --show-toplevel)
+want_hex=${RELEASE_HEX:-$(tr -d '[:space:]' < "$root/tools/hex-version")}
 work=$(mktemp -d "${TMPDIR:-/tmp}/beam_mcp_signer-release.XXXXXX"); trap 'rm -rf "$work"' EXIT
 git -C "$root" -c tar.umask=022 archive --format=tar "$ref" | tar -xp -C "$work"
 cd "$work"
+# Checked HERE, in the tree that builds: a version manager keeps one Hex per Elixir install and
+# picks the Elixir from this tree's .tool-versions, the ref's. `|| true`: with no Hex at all,
+# hex.info fails, and the refusal below must still print.
+have_hex=$(mix hex.info 2>/dev/null | sed -nE 's/^Hex: +([0-9][0-9.]*).*/\1/p' || true)
+[ "$have_hex" = "$want_hex" ] || {
+  echo "this build needs Hex ${want_hex}; the Hex in the tree's Elixir is ${have_hex:-none}." >&2
+  echo "  mix local.hex ${want_hex} --force    # run it from inside the clone" >&2
+  exit 3
+}
 mix deps.get >/dev/null
 mix hex.build -o "$out" | tee "$work/build.out"
 sha=$(sha256 "$out")
 grep -q "Package checksum: ${sha}" "$work/build.out" \
   || { echo "the tarball's sha256 ${sha} is not the checksum hex printed" >&2; exit 1; }
-echo "release tarball ${out}: sha256 ${sha} (= hex's package checksum) from ${ref} = $(git -C "$root" rev-parse "${ref}^{commit}")"
+echo "release tarball ${out}: sha256 ${sha} (= hex's package checksum) from ${ref} = $(git -C "$root" rev-parse "${ref}^{commit}"), built with Hex ${have_hex}"
 if [ "$publish" = "--publish" ]; then
   mix hex.publish
 fi

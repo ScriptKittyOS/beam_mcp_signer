@@ -50,6 +50,11 @@ jobs:
         with:
           otp-version: "28"
           elixir-version: "1.18"
+      # The Hex the publisher builds with, from the one file both read (tools/release_tarball.sh
+      # refuses any other): setup-beam installs the newest Hex, and Hex 2.5.2 changed the
+      # tarball's bytes for the same commit.
+      - name: the pinned Hex (tools/hex-version)
+        run: mix local.hex "$(tr -d '[:space:]' < tools/hex-version)" --force
       - name: the tarball, built the canonical way, its version and its sha256 (hex.pm's package checksum)
         id: build
         env:
