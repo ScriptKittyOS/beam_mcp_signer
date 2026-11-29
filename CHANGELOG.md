@@ -7,6 +7,14 @@ SPDX-License-Identifier: Apache-2.0
 
 ## [Unreleased]
 
+### Added: a weekly advisory watch on main (instruments; no public entry)
+
+- `.github/workflows/advisory-watch.yml` reads the lock on `main` every Monday, and by hand,
+  with `mix hex.audit` and `tools/advisory_watch.exs`, which reads each locked package's GitHub
+  repository's published advisories and says for each finding whether OSV has it yet (OSV
+  imports a repository's advisory some time after it is published). A finding is a failed
+  scheduled run, reported to the maintainer; it never runs on a push or a pull request.
+
 ## [0.3.0] - 2026-11-29
 
 Three modules added, ML-DSA-87 among them; nothing an `0.2` host calls changes. `Ed25519` and
