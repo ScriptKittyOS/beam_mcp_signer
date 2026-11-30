@@ -7,6 +7,8 @@ SPDX-License-Identifier: Apache-2.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-11-30
+
 ### Changed: the hash envelope signs SHA-512 by default
 
 - **`BeamMCP.Signer.COSE.HashEnvelope`**: `payload_hash` now defaults to `:sha512` (258 = -44,

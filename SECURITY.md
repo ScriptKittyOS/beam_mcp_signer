@@ -111,8 +111,9 @@ is crossed. The advisory stands as published.
 
 | version | supported |
 |---|---|
-| `0.4.x` | yes |
-| `0.3.x` | no: fixes land on the latest release, and `0.4.0` changes no `0.3` answer (it adds modules and an option), so moving is the requirement alone |
+| `0.5.x` | yes |
+| `0.4.x` | no: fixes land on the latest release. `0.5.0` changes one default, the hash envelope's digest (SHA-512, was SHA-384): a host that needs SHA-384 envelopes passes `payload_hash: :sha384`; everything else is added |
+| `0.3.x` | no: fixes land on the latest release, and `0.4.0` changes no `0.3` answer (it adds modules and an option) |
 | `0.1.x` | no, superseded (the key could reach an exception report; see the 0.2.0 CHANGELOG entry) |
 
 A host still on `0.2.x` should be on `0.2.1`: `0.2.0` could print the key from options that are an
