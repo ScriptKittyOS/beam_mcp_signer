@@ -4,7 +4,7 @@
 defmodule BeamMCP.Signer.Ed25519.MixProject do
   use Mix.Project
 
-  @version "0.5.0"
+  @version "1.0.0"
   @source_url "https://github.com/ScriptKittyOS/beam_mcp_signer"
 
   # The same floor as beam_mcp: the behaviour this package implements lives there, and one
@@ -50,12 +50,13 @@ defmodule BeamMCP.Signer.Ed25519.MixProject do
   defp deps do
     [
       # The behaviour, `BeamMCP.Signer`, is public in beam_mcp from 0.7.0 and frozen from
-      # there: core's own rule says its public surface does not move again before 1.0.0, and
-      # this package touches nothing but that behaviour and `Canonical.signature/3`'s bytes.
-      # So two numbers here, on purpose: the requirement spans core's 0.7, 0.8 and any 0.9,
-      # stops at 1.0.0, and a host is not held on the previous core minor by this package
-      # (0.1.0's `~> 0.7.0` did exactly that at core's 0.8.0). Nothing else: both algorithms are OTP's.
-      {:beam_mcp, "~> 0.7"},
+      # there, and core's 1.0.0 froze its whole surface as 0.13.0 had it; this package touches
+      # nothing but that behaviour and `Canonical.signature/3`'s bytes. So the requirement spans
+      # core's 0.12, 0.13 and every 1.x: a host on 0.12 or 0.13 (the releases with the patched
+      # OTP floors and Bandit requirement) takes this package without moving core first, and a
+      # host on 1.x is never held back by it. `~> 0.12` stops before 1.0.0, so the `or` admits
+      # the major. Nothing else: both algorithms are OTP's.
+      {:beam_mcp, "~> 0.12 or ~> 1.0"},
       {:ex_doc, "~> 0.34", only: :dev, runtime: false},
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false}
     ]

@@ -7,6 +7,14 @@ SPDX-License-Identifier: Apache-2.0
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-11-30
+
+The first stable release, paired with `beam_mcp` `1.0.0`. The surface is `0.5.0`'s: no module,
+function, option, answer or default moved, and from here an incompatible change ships only in
+a major. The `beam_mcp` requirement widens to `~> 0.12 or ~> 1.0`, so this release installs
+beside core's `1.0.0` (which `0.5.0`'s `~> 0.7` does not admit) and beside its `0.12` and
+`0.13`. The lock and the SBOM name `beam_mcp` `1.0.0`.
+
 ### Added: a release signature
 
 - Each release tarball is signed with the project's release keys, ML-DSA-87 (FIPS 204) and
@@ -17,6 +25,10 @@ SPDX-License-Identifier: Apache-2.0
   keys in `release-keys/`, with every algorithm the reader names required
   (`docs/verifying-releases.md`). `0.5.0` is signed after its release. This changes no code in
   the package.
+- The check a consumer runs is its own CI job, holding no signing credential. It fetches every
+  attestation for the digest and selects the release signature by its predicate type, because
+  GitHub's attestation search refuses a type it does not know. `mode: check-only` re-checks a
+  release already signed.
 
 ## [0.5.0] - 2026-11-30
 

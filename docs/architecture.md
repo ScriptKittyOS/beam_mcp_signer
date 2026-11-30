@@ -76,7 +76,7 @@ holds no client. `BeamMCP.Signer.Verify` checks what all of them make, and signs
   decoding steps D0 to D18, its limits checked before anything is allocated, and the round trip
   through the encoder). Its `:crypto` calls are `verify/5` and hashing; it calls no signer and
   no signing primitive.
-- **`beam_mcp`** (a dependency, `~> 0.7`, tested against 0.12.1): defines the behaviour and produces the bytes. It
+- **`beam_mcp`** (a dependency, `~> 0.12 or ~> 1.0`, tested against 1.0.0): defines the behaviour and produces the bytes. It
   holds no key, calls no signing primitive and does not depend on this package.
 - **Erlang/OTP `:crypto`**: performs Ed25519, ML-DSA-87 and SHA-384, through OpenSSL. This
   package implements no cryptography itself; the CBOR encoder is an encoding, not a primitive.
