@@ -7,6 +7,8 @@ SPDX-License-Identifier: Apache-2.0
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-11-30
+
 Fixes from a security pass over `1.0.0` (independent review lanes; each finding reproduced
 before it was fixed). No public entry moves.
 
