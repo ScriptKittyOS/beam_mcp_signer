@@ -7,6 +7,13 @@ SPDX-License-Identifier: Apache-2.0
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-11-30
+
+### Fixed: the README
+
+- A notice at the top of the README, which `0.4.0` shipped and which did not belong in this
+  package, is removed. No code or public entry changes.
+
 ## [0.4.0] - 2026-11-30
 
 ### Added: ECDSA P-384, keys held in a KMS or an HSM, and a FIPS leg

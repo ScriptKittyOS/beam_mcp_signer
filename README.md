@@ -7,9 +7,6 @@ SPDX-License-Identifier: Apache-2.0
 
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/14775/badge)](https://www.bestpractices.dev/projects/14775)
 
-> **No CUI.** Do not paste, upload or describe Controlled Unclassified Information in this
-> repository's issues, pull requests or discussions.
-
 Signers for [`beam_mcp`](https://github.com/ScriptKittyOS/beam_mcp)'s canonical connectome
 bytes, through OTP's `:crypto`. Four modules, each implementing core's `BeamMCP.Signer`
 behaviour (`sign/2`) and nothing else, a fifth for artifacts too large to hold whole, and the
