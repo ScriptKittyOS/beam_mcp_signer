@@ -26,7 +26,7 @@ defmodule BeamMCP.Signer.Ed25519.MixProject do
       deps: deps(),
       package: package(),
       description:
-        "Ed25519 and ML-DSA-87 signers for beam_mcp's canonical connectome bytes, raw or in COSE, through OTP's :crypto; the host hands the keys in",
+        "Signers and a verifier for beam_mcp's canonical connectome bytes: ML-DSA-87 (FIPS 204), ECDSA P-384 and Ed25519, raw or in COSE, through OTP's :crypto or an AWS KMS key; the host hands the keys in",
       source_url: @source_url,
       docs: [
         main: "readme",
