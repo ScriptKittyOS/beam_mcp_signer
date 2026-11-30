@@ -273,7 +273,9 @@ defmodule BeamMCP.Signer.VerifyTest do
       {:ok, carrier} =
         COSE.sign(@canonical, private_key: @seed, public_key: @pub, issuer: "box-17")
 
-      assert cose(carrier, @canonical <> " ") == {:error, :foreign_digest_mismatch}
+      # The profile's attachment finding (§4.1): the statement verified, about other bytes.
+      assert cose(carrier, @canonical <> " ") ==
+               {:error, {:attachment, "2", :foreign_digest_mismatch}}
 
       assert Verify.cose(carrier, @canonical, public_key: @kms_mldsa["pk"] |> Base.decode16!()) ==
                {:error, :kid_not_thumbprint}
@@ -347,23 +349,47 @@ defmodule BeamMCP.Signer.VerifyTest do
       cases = [
         {[], :body_not_map},
         {Map.delete(body(), 0), :schema_version_missing},
-        {body(%{0 => 0x85000102}), :typ_schema_mismatch},
+        # B3 to B6 in order: not a uint, a carrier number, the test block, then not issued.
+        {body(%{0 => -1}), :key_not_uint},
+        {body(%{0 => "0x85000101"}), :key_not_uint},
+        {body(%{0 => 0xFFFF0003}), :schema_reserved},
+        {body(%{0 => 0x80000101}), :test_schema_outside_test_mode},
+        {body(%{0 => 0x85000102}), :unknown_schema},
+        # B8, ascending: key 1's type is judged before key 2's absence.
         {Map.delete(body(), 1), :issuer_missing},
+        {body(%{1 => 17}) |> Map.delete(2), :field_type_mismatch},
         {Map.delete(body(), 2), :field_missing},
         {body(%{3 => 0}), :unknown_key},
-        {body(%{1 => 17}), :field_type_mismatch},
+        {body(%{1 => {:bytes, :binary.copy(<<0>>, 65_537)}}), :value_out_of_range},
         {body(%{2 => %{0 => [-44, {:bytes, <<0::512>>}], 1 => 1, 2 => "application/json"}}),
          :digest_alg_not_permitted},
         {body(%{2 => %{0 => [-43, {:bytes, <<0::256>>}], 1 => 1, 2 => "application/json"}}),
          :digest_length_mismatch},
         {body(%{2 => %{0 => [-43, {:bytes, <<0::384>>}], 1 => 1, 2 => "text/plain"}}),
+         :text_grammar_mismatch},
+        {body(%{2 => %{0 => [-43, {:bytes, <<0::384>>}], 1 => 1, 2 => ""}}), :value_out_of_range},
+        {body(%{2 => %{0 => [-43, {:bytes, <<0::384>>}], 1 => -1, 2 => "application/json"}}),
          :field_type_mismatch},
+        {body(%{2 => %{0 => {:bytes, <<0::384>>}, 1 => 1, 2 => "application/json"}}),
+         :field_type_mismatch},
+        {body(%{
+           2 => %{0 => [-43, {:bytes, <<0::384>>}], 1 => 1, 2 => "application/json", 3 => "a b"}
+         }), :text_grammar_mismatch},
+        {body(%{
+           2 => %{0 => [-43, {:bytes, <<0::384>>}], 1 => 1, 2 => "application/json", 4 => 0}
+         }), :unknown_key},
+        {body(%{2 => "application/json"}), :field_type_mismatch},
         {body(%{2 => %{0 => [-43, {:bytes, <<0::384>>}], 1 => 1}}), :field_missing}
       ]
 
       for {b, code} <- cases do
         assert cose(signed(@statement_header, enc(b))) == {:error, code}, inspect(b)
       end
+    end
+
+    test "a ForeignRef's optional locator (key 3) is accepted, never trusted" do
+      ref = body()[2] |> Map.put(3, "file:///graphs/17.json")
+      assert {:ok, %{verdict: :claim}} = cose(signed(@statement_header, enc(body(%{2 => ref}))))
     end
 
     test "refusals of the call itself" do
@@ -424,12 +450,12 @@ defmodule BeamMCP.Signer.VerifyTest do
                envelope(carrier, chunks)
     end
 
-    test "another artifact, or the right digest under the other hash, is foreign_digest_mismatch" do
+    test "another artifact, or the right digest under the other hash, is preimage_digest_mismatch" do
       {:ok, carrier} = HashEnvelope.sign_stream(["a clip"], sign_opts())
-      assert envelope(carrier, ["a clip!"]) == {:error, :foreign_digest_mismatch}
+      assert envelope(carrier, ["a clip!"]) == {:error, :preimage_digest_mismatch}
 
       assert envelope(carrier, {:digest, :crypto.hash(:sha384, "a clip")}) ==
-               {:error, :foreign_digest_mismatch}
+               {:error, :preimage_digest_mismatch}
     end
 
     test "the carrier is judged in full before the first chunk is read" do

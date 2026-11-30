@@ -64,7 +64,7 @@ read, kept or misused beyond the host's own call.
 | Weak randomness | yes | Ed25519 uses none (deterministic, RFC 8032). ML-DSA-87 is hedged: OpenSSL's DRBG supplies the per-signature `rnd`; were it constant, signing would be FIPS 204's deterministic variant, which is also approved. No key is generated here |
 | A verifier that accepts whichever of two signatures verifies, so stripping the one a reader relies on goes unseen | yes | `Verify.signatures/3` takes the schemes that must all verify; an any-of cannot be written; tests strip each of AWS KMS's two recorded signatures in turn |
 | Untrusted carrier bytes exhausting memory or crashing the verifier | yes | the strict decoder checks size, depth, item count and every declared length against the bytes left before reading or allocating (N6 §2.2 D0, D12, D13), never raises on input, and agrees with a separately written decoder on mutated inputs and with the shared vector set's encoding cases |
-| A carrier verified against bytes taken on trust (its own digest) | yes | `cose/3` takes the canonical bytes and `hash_envelope/3` the artifact or its digest, and both check them last (`:foreign_digest_mismatch`) |
+| A carrier verified against bytes taken on trust (its own digest) | yes | `cose/3` takes the canonical bytes and `hash_envelope/3` the artifact or its digest, and both check them last (`{:attachment, "2", :foreign_digest_mismatch}`, `:preimage_digest_mismatch`) |
 | The host's key storage, the node the host runs, OpenSSL defects | no | the host's and upstream's; stated in `SECURITY.md` |
 | Code already running in the same BEAM node | no | the BEAM has no in-node isolation; any process there can read the host's memory |
 

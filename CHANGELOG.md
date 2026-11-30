@@ -25,7 +25,9 @@ SPDX-License-Identifier: Apache-2.0
   can be written. A signature the policy does not name is reported as unchecked, not judged.
 - **`Verify.cose/3`** and **`Verify.hash_envelope/3`**: the two carriers, judged in the N6
   profile's order and refused with its codes, against the canonical bytes or the artifact
-  (streamed, or its digest), which a verified carrier must match. `hash_envelope/3` requires
+  (streamed, or its digest), which a verified carrier must match: other canonical bytes are
+  the profile's attachment finding, `{:attachment, "2", :foreign_digest_mismatch}`; another
+  artifact is `:preimage_digest_mismatch`, this verifier's own code. `hash_envelope/3` requires
   the statement kinds the caller accepts (`typ:`) and judges the whole carrier before reading
   the artifact.
 - A strict CBOR decoder (private) for them: the profile's decoding steps in order, its size,

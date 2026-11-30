@@ -33,9 +33,9 @@ defmodule BeamMCP.Signer.Verify do
   is named by the profile's code (§9.4): the strict decode first (`:truncated`,
   `:noncanonical`, ...), then the carrier, the protected header (`:header_missing`,
   `:typ_unexpected`, `:kid_not_thumbprint`, ...), the signature (`:signature_invalid`), and,
-  for a statement, its body. The bytes a carrier names by digest are checked last
-  (`:foreign_digest_mismatch`), so a carrier is never verified against bytes taken on trust:
-  `cose/3` takes the canonical bytes, `hash_envelope/3` the artifact or its digest.
+  for a statement, its body. The bytes a carrier names by digest are checked last, so a
+  carrier is never verified against bytes taken on trust: `cose/3` takes the canonical bytes,
+  `hash_envelope/3` the artifact or its digest.
 
   Answers, not raises, as the signers answer; no answer carries a key byte. Nothing is read
   but the arguments: no environment variable, file, configuration or default.
@@ -237,13 +237,16 @@ defmodule BeamMCP.Signer.Verify do
   2: [protected, {}, null, signature]}`; the protected header, exactly `{1: -50, 4: kid,
   16: typ}` with `typ` the statement's; `kid` the RFC 9679 thumbprint of the key given; the
   signature over `["Signature1", protected, h'', body]`; the body, `{0: 0x85000101,
-  1: issuer, 2: {0: [-43, digest], 1: length, 2: "application/json"}}`; and last
+  1: issuer, 2: {0: [-43, digest], 1: length, 2: "application/json"}}`, checked by the
+  profile's body steps (B2 to B8, an unissued schema number `:unknown_schema`); and last
   `canonical_bytes` against that SHA-384 and length.
 
   Returns `{:ok, %{verdict: :claim, issuer: issuer, typ: typ}}`, `issuer` text or
   `{:bytes, binary}` as it was signed; or `{:error, code}` with the profile's code. A body
   defect is found after the signature verifies: the key signed bytes the profile refuses.
-  Also `:no_public_key`, `{:public_key, :not_2592_bytes | :unreadable}`, `:crypto_refused`
+  Canonical bytes that are not the ones named are
+  `{:error, {:attachment, "2", :foreign_digest_mismatch}}`, the profile's attachment finding
+  for body key 2: the statement verified, and it is about other bytes. Also `:no_public_key`, `{:public_key, :not_2592_bytes | :unreadable}`, `:crypto_refused`
   and `:bad_arguments`.
   """
   @spec cose(binary(), binary(), keyword()) ::
@@ -288,8 +291,9 @@ defmodule BeamMCP.Signer.Verify do
 
   Returns `{:ok, %{verdict: :verified_nonclaimed, typ:, payload_hash:, preimage_type:,
   location:}}` (`location` nil when absent: a hint, signed, never trusted), or
-  `{:error, code}` with the profile's code; `:foreign_digest_mismatch` for an artifact
-  that is not the one signed; `{:stream, :not_binary | :unreadable}` for a stream that yields
+  `{:error, code}` with the profile's code; `:preimage_digest_mismatch` for an artifact
+  that is not the one signed (this verifier's own check: the profile judges an envelope's
+  format and signature only, and has no code for it); `{:stream, :not_binary | :unreadable}` for a stream that yields
   a non-binary or raises; `{:typ, :invalid}` for a `:typ` option that is absent or not text;
   and `cose/3`'s other answers.
   """
@@ -492,7 +496,7 @@ defmodule BeamMCP.Signer.Verify do
     _kind, _reason -> {:error, :crypto_refused}
   end
 
-  # B1 to B8 for the statement's one schema, in the profile's order.
+  # B1 to B8 (§3.6) for the statement's one schema, in the profile's order.
   defp body(payload) do
     case Decode.decode(payload) do
       {:ok, body} when is_map(body) -> statement(body)
@@ -501,60 +505,102 @@ defmodule BeamMCP.Signer.Verify do
     end
   end
 
+  # B2 to B6: the schema number, the profile's value refusals in order. B7 (typ against schema)
+  # cannot fire: the statement's typ has one schema and it is the only number issued here.
   defp statement(body) do
+    case Map.fetch(body, 0) do
+      :error -> {:error, :schema_version_missing}
+      {:ok, n} when not is_integer(n) or n < 0 -> {:error, :key_not_uint}
+      {:ok, n} when n in 0xFFFF0000..0xFFFFFFFF -> {:error, :schema_reserved}
+      {:ok, n} when n in 0x80000000..0x80FFFFFF -> {:error, :test_schema_outside_test_mode}
+      {:ok, @statement_schema} -> fields(body)
+      {:ok, _not_issued} -> {:error, :unknown_schema}
+    end
+  end
+
+  # B8: over the keys present and required, ascending; the first failure is the code.
+  defp fields(body) do
+    keys = (Map.keys(body) ++ [1, 2]) |> Enum.uniq() |> Enum.sort() |> List.delete(0)
+
+    Enum.reduce_while(keys, {:ok, body}, fn key, ok ->
+      case field(key, Map.fetch(body, key)) do
+        :ok -> {:cont, ok}
+        error -> {:halt, error}
+      end
+    end)
+  end
+
+  defp field(1, :error), do: {:error, :issuer_missing}
+  defp field(2, :error), do: {:error, :field_missing}
+
+  # Text has passed the text rule in the decode; bytes are held to 65,536, as the signer holds them.
+  defp field(1, {:ok, t}) when is_binary(t), do: :ok
+  defp field(1, {:ok, {:bytes, b}}) when byte_size(b) <= 65_536, do: :ok
+  defp field(1, {:ok, {:bytes, _b}}), do: {:error, :value_out_of_range}
+  defp field(1, {:ok, _other}), do: {:error, :field_type_mismatch}
+  defp field(2, {:ok, ref}), do: foreign_ref(ref)
+  defp field(_key, {:ok, _value}), do: {:error, :unknown_key}
+
+  # A ForeignRef (§4): {0: Digest, 1: uint, 2: media type, ? 3: locator}, the same ascending scan.
+  # The statement's schema narrows 2 to the canonical bytes' one type.
+  defp foreign_ref(ref) when is_map(ref) do
+    keys = (Map.keys(ref) ++ [0, 1, 2]) |> Enum.uniq() |> Enum.sort()
+
+    Enum.reduce_while(keys, :ok, fn key, :ok ->
+      case ref_field(key, Map.fetch(ref, key)) do
+        :ok -> {:cont, :ok}
+        error -> {:halt, error}
+      end
+    end)
+  end
+
+  defp foreign_ref(_not_a_map), do: {:error, :field_type_mismatch}
+
+  defp ref_field(key, :error) when key in [0, 1, 2], do: {:error, :field_missing}
+  defp ref_field(0, {:ok, d}), do: digest(d)
+  defp ref_field(1, {:ok, n}) when is_integer(n) and n >= 0, do: :ok
+  defp ref_field(2, {:ok, t}) when is_binary(t) and byte_size(t) in 1..255, do: media(t)
+  defp ref_field(3, {:ok, t}) when is_binary(t) and byte_size(t) in 1..2048, do: locator(t)
+
+  defp ref_field(key, {:ok, t}) when key in [2, 3] and is_binary(t),
+    do: {:error, :value_out_of_range}
+
+  defp ref_field(key, {:ok, _other}) when key in [0, 1, 2, 3], do: {:error, :field_type_mismatch}
+  defp ref_field(_key, {:ok, _value}), do: {:error, :unknown_key}
+
+  # A Digest (§4): the shape, then the algorithm, then the length.
+  defp digest([alg, {:bytes, value}]) when is_integer(alg) do
     cond do
-      not Map.has_key?(body, 0) -> {:error, :schema_version_missing}
-      body[0] != @statement_schema -> {:error, :typ_schema_mismatch}
-      not Map.has_key?(body, 1) -> {:error, :issuer_missing}
-      not Map.has_key?(body, 2) -> {:error, :field_missing}
-      map_size(body) != 3 -> {:error, :unknown_key}
-      not issuer?(body[1]) -> {:error, :field_type_mismatch}
-      true -> reference(body[2], body)
+      alg != -43 -> {:error, :digest_alg_not_permitted}
+      byte_size(value) != 48 -> {:error, :digest_length_mismatch}
+      true -> :ok
     end
   end
 
-  # Text has passed the text rule in the decode; bytes are held to the same 65,536, as the
-  # signer holds them.
-  defp issuer?(t) when is_binary(t), do: true
-  defp issuer?({:bytes, b}), do: byte_size(b) <= 65_536
-  defp issuer?(_other), do: false
+  defp digest(_other), do: {:error, :field_type_mismatch}
 
-  defp reference(%{0 => d, 1 => len, 2 => media} = ref, body) when map_size(ref) == 3 do
-    case d do
-      [-43, {:bytes, digest}] when byte_size(digest) == 48 ->
-        if is_integer(len) and len >= 0 and media == @statement_media,
-          do: {:ok, body},
-          else: {:error, :field_type_mismatch}
-
-      [-43, {:bytes, _digest}] ->
-        {:error, :digest_length_mismatch}
-
-      [alg, {:bytes, _digest}] when is_integer(alg) ->
-        {:error, :digest_alg_not_permitted}
-
-      _ ->
-        {:error, :field_type_mismatch}
-    end
+  defp media(t) do
+    if t =~ @media_type and t == @statement_media,
+      do: :ok,
+      else: {:error, :text_grammar_mismatch}
   end
 
-  defp reference(ref, _body) when is_map(ref) do
-    if Enum.all?([0, 1, 2], &Map.has_key?(ref, &1)),
-      do: {:error, :unknown_key},
-      else: {:error, :field_missing}
-  end
+  defp locator(t), do: if(t =~ @location, do: :ok, else: {:error, :text_grammar_mismatch})
 
-  defp reference(_ref, _body), do: {:error, :field_type_mismatch}
-
+  # §4.1: the canonical bytes are an attachment, not signed. A mismatch leaves the statement's
+  # own verification standing; it is reported as the profile reports it, for body key 2.
   defp foreign(%{2 => %{0 => [-43, {:bytes, digest}], 1 => len}}, bytes) do
     case sha384(bytes) do
       {:ok, ^digest} when byte_size(bytes) == len -> :ok
-      {:ok, _other} -> {:error, :foreign_digest_mismatch}
+      {:ok, _other} -> {:error, {:attachment, "2", :foreign_digest_mismatch}}
       error -> error
     end
   end
 
+  # The artifact against the envelope's digest: this verifier's own check. The profile judges a
+  # hash envelope's format and signature only (§5.5), so it has no code for this.
   defp preimage_digest({:digest, d}, _alg, payload) do
-    if d == payload, do: :ok, else: {:error, :foreign_digest_mismatch}
+    if d == payload, do: :ok, else: {:error, :preimage_digest_mismatch}
   end
 
   defp preimage_digest(chunks, alg, payload) do
@@ -562,7 +608,7 @@ defmodule BeamMCP.Signer.Verify do
 
     case stream(chunks, hash) do
       {:ok, ^payload} -> :ok
-      {:ok, _other} -> {:error, :foreign_digest_mismatch}
+      {:ok, _other} -> {:error, :preimage_digest_mismatch}
       error -> error
     end
   end

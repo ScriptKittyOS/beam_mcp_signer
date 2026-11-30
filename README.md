@@ -286,8 +286,10 @@ names the first required scheme that failed and why, for example
 `hash_envelope/3` checks an envelope against the artifact (streamed, or its digest) and the
 statement kinds you accept (`typ:`). Each judges the carrier in the N6 profile's order (strict
 decode, carrier, protected header, kid, signature, then the body and the named bytes) and names
-a refusal by the profile's code (`:kid_not_thumbprint`, `:signature_invalid`,
-`:foreign_digest_mismatch`, ...). A statement verifies as `:claim`, an envelope as
+a refusal by the profile's code (`:kid_not_thumbprint`, `:signature_invalid`, ...). Canonical
+bytes that are not the ones a statement names come back as the profile's attachment finding,
+`{:attachment, "2", :foreign_digest_mismatch}`; an artifact that is not the one an envelope
+names, as `:preimage_digest_mismatch`. A statement verifies as `:claim`, an envelope as
 `:verified_nonclaimed`. The strict decoder is held to the profile's decoding steps and to the
 shared vector set's encoding cases.
 
