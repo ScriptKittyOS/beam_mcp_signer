@@ -14,7 +14,7 @@
 # The leg sets MLDSA_REQUIRED, so an OTP without ML-DSA-87 is a red leg (tools/mldsa_offered.sh).
 # Its versions are exact (`version-type: strict`), not "the newest 28": the box pins its
 # runtime, so the leg does too. Every leg runs the OTP floor step, so a resolution below a
-# line's patched floor (tools/otp-floors, CVE-2026-55737) is a red leg, not a green one on a
+# line's patched floor (tools/otp-floors) is a red leg, not a green one on a
 # vulnerable runtime.
 name: ci
 
@@ -118,6 +118,148 @@ jobs:
           RUSTFLAGS="-D warnings" cargo +1.92.0 run --locked --release -- "$GITHUB_WORKSPACE/mldsa87-sample"
 
 
+  # THE FIPS LEG: the suite in FIPS mode, OTP 28.5.0.9 --enable-fips over OpenSSL 3.5.9's
+  # libcrypto, once with each validated provider, each built from the source its certificate
+  # validates per its security policy's section 11.1, on x86_64 and aarch64: the same recipe as
+  # beam_mcp's fips.yml. test/beam_mcp/signer/fips_test.exs records what each signature
+  # algorithm does there, read by the test, not copied from the matrix: Ed25519 refused by OTP's
+  # own rule in FIPS mode (sign and verify; erlang/otp#12305), ECDSA P-384 working, ML-DSA-87
+  # working under 3.5.9 and refused under 3.1.2. The record goes to the job summary. Not a
+  # validation claim: a runner is not an operational environment either certificate names.
+  fips:
+    name: FIPS - OTP 28.5.0.9, OpenSSL FIPS provider ${{ matrix.provider }} (CMVP ${{ matrix.cmvp }}), ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+        provider: ["3.5.9", "3.1.2"]
+        include:
+          - { provider: "3.5.9", cmvp: "5586", mldsa: "offered" }
+          - { provider: "3.1.2", cmvp: "4985", mldsa: "refused" }
+    timeout-minutes: 45
+    env:
+      # Fixed absolute paths: the rpath, OpenSSL's MODULESDIR and OTP's ROOTDIR are baked in.
+      P: /home/runner/fips/ossl
+      OTP: /home/runner/fips/otp
+      EX: /home/runner/fips/elixir
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - id: cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /home/runner/fips
+          key: fips-${{ runner.os }}-${{ runner.arch }}-ubuntu24-otp28.5.0.9-ossl3.5.9-fipsprov${{ matrix.provider }}-ex1.18.4-${{ hashFiles('.github/workflows/ci.yml') }}
+
+      - name: build OpenSSL 3.5.9 (libcrypto), the ${{ matrix.provider }} FIPS provider, and OTP 28.5.0.9 --enable-fips
+        if: steps.cache.outputs.cache-hit != 'true'
+        env:
+          PROVIDER: ${{ matrix.provider }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends libncurses-dev
+          cd "$RUNNER_TEMP"
+          dl() { curl -fsSLO "$1"; echo "$2  $(basename "$1")" | sha256sum -c -; }
+          dl https://github.com/openssl/openssl/releases/download/openssl-3.5.9/openssl-3.5.9.tar.gz 603f5602e2eef00d77fbd429d34dcd5822bb301757a1bc9cdb24c670f1eb859a
+          dl https://github.com/erlang/otp/releases/download/OTP-28.5.0.9/otp_src_28.5.0.9.tar.gz 3ecc6abcaed81fa45f17aabe7677136aaf53247d533727fe51a778c369d2142c
+          dl https://builds.hex.pm/builds/elixir/v1.18.4-otp-28.zip cbd98899abdd4b1243d8ea6dae7258f9bc71cc2dcb55b8f9c241b07f04b3de67
+          for t in openssl-3.5.9 otp_src_28.5.0.9; do tar xzf "$t.tar.gz"; done
+          if [ "$PROVIDER" = "3.5.9" ]; then
+            # CMVP #5586's section 11.1: the provider and the library from one `enable-fips` build.
+            (cd openssl-3.5.9 && ./Configure enable-fips --prefix="$P" --openssldir="$P/ssl" --libdir=lib shared no-docs && make -j4 && make install_sw install_fips)
+          else
+            # The 3.5.9 library, then the provider CMVP #4985 validates, from its own source.
+            dl https://github.com/openssl/openssl/releases/download/openssl-3.1.2/openssl-3.1.2.tar.gz a0ce69b8b97ea6a35b96875235aa453b966ba3cba8af2de23657d8b6767d6539
+            tar xzf openssl-3.1.2.tar.gz
+            (cd openssl-3.5.9 && ./Configure --prefix="$P" --openssldir="$P/ssl" --libdir=lib shared no-docs && make -j4 && make install_sw)
+            (cd openssl-3.1.2 && ./Configure enable-fips --prefix="$P" --openssldir="$P/ssl" --libdir=lib shared && make -j4 && make install_fips)
+          fi
+          (cd otp_src_28.5.0.9 && ./configure --prefix="$OTP" --enable-fips --with-ssl="$P" --with-ssl-rpath="$P/lib" --without-javac --without-odbc --without-wx && make -j4 && make install)
+          mkdir -p "$EX" && unzip -q v1.18.4-otp-28.zip -d "$EX"
+
+      - name: fipsinstall on this machine, and the configuration that activates the provider
+        run: |
+          set -euo pipefail
+          LD_LIBRARY_PATH="$P/lib" "$P/bin/openssl" fipsinstall -pedantic -out "$P/ssl/fipsmodule.cnf" -module "$P/lib/ossl-modules/fips.so"
+          printf '%s\n' 'config_diagnostics = 1' 'openssl_conf = openssl_init' ".include $P/ssl/fipsmodule.cnf" \
+            '[openssl_init]' 'providers = provider_sect' 'alg_section = algorithm_sect' \
+            '[provider_sect]' 'fips = fips_sect' 'base = base_sect' '[base_sect]' 'activate = 1' \
+            '[algorithm_sect]' 'default_properties = fips=yes' > "$P/ssl/openssl-fips.cnf"
+          echo "OPENSSL_CONF=$P/ssl/openssl-fips.cnf" >> "$GITHUB_ENV"
+          echo "$OTP/bin" >> "$GITHUB_PATH"
+          echo "$EX/bin" >> "$GITHUB_PATH"
+
+      # The OTP it just built is at or above its line's patched release (tools/otp-floors), as the
+      # test job holds every other leg to.
+      - name: the OTP built here is at or above its patched floor
+        run: bash tools/otp_floor.sh
+      # ML-DSA-87 is judged by signing and verifying, not by `crypto:supports/1`, which leaves
+      # mldsa87 out in FIPS mode even where the provider serves it (measured 2026-11-29; erlang/otp#12305).
+      - name: FIPS mode is on, served by the ${{ matrix.provider }} provider, ML-DSA-87 ${{ matrix.mldsa }}, and fails closed without it
+        env:
+          PROVIDER: ${{ matrix.provider }}
+          CMVP: ${{ matrix.cmvp }}
+          MLDSA: ${{ matrix.mldsa }}
+        run: |
+          set -euo pipefail
+          erl -noshell -crypto fips_mode true -eval '
+            {ok, _} = application:ensure_all_started(crypto),
+            enabled = crypto:info_fips(),
+            I = crypto:info(),
+            true = maps:get(fips_provider_available, I),
+            Provider = os:getenv("PROVIDER"),
+            Provider = maps:get(fips_provider_buildinfo, I),
+            {'"'"'EXIT'"'"', _} = (catch crypto:hash(md5, <<"x">>)),
+            <<16#ba7816bf:32, _/binary>> = crypto:hash(sha256, <<"abc">>),
+            48 = byte_size(crypto:hash(sha384, <<"abc">>)),
+            64 = byte_size(crypto:hash(sha512, <<"abc">>)),
+            MLDSA = try
+                      {Pub, Priv} = crypto:generate_key(mldsa87, []),
+                      Sig = crypto:sign(mldsa87, none, <<"abc">>, Priv),
+                      true = crypto:verify(mldsa87, none, <<"abc">>, Sig, Pub),
+                      false = crypto:verify(mldsa87, none, <<"abd">>, Sig, Pub),
+                      "offered"
+                    catch _:_ -> "refused"
+                    end,
+            MLDSA = os:getenv("MLDSA"),
+            io:format("FIPS enabled: provider ~s (CMVP #~s) over ~s; ML-DSA-87 ~s~n",
+                      [Provider, os:getenv("CMVP"), maps:get(cryptolib_version_linked, I), MLDSA]),
+            halt(0).'
+          # The control starts the application before it asks, as the check above does: without
+          # that, `fips_mode` is never read and the control fails with or without a provider
+          # (measured 2026-11-29: it failed with the provider configured too, so it showed
+          # nothing). It must fail, and for the reason OTP documents: the NIF refuses to load.
+          if out=$(env -u OPENSSL_CONF erl -noshell -crypto fips_mode true -eval '{ok, _} = application:ensure_all_started(crypto), enabled = crypto:info_fips(), halt(0).' 2>&1); then
+            echo "FAIL: fips_mode true gave a working crypto without the provider configuration"; exit 1
+          fi
+          if ! grep -q "load-call unsuccessful" <<<"$out"; then
+            echo "FAIL: the control failed, but not because the crypto NIF refused to load:"; echo "$out"; exit 1
+          fi
+          echo "negative control: without the provider configuration, the crypto NIF does not load"
+
+      - name: deps and compile, FIPS mode off
+        run: |
+          mix local.hex --force
+          mix local.rebar --force
+          mix deps.get
+          MIX_ENV=test mix compile
+
+      - name: the suite in FIPS mode, and the record of what each algorithm does
+        env:
+          ELIXIR_ERL_OPTIONS: "-crypto fips_mode true"
+          FIPS_PROVIDER: ${{ matrix.provider }}
+          FIPS_CMVP: ${{ matrix.cmvp }}
+          FIPS_MLDSA: ${{ matrix.mldsa }}
+          FIPS_RECORD: ${{ runner.temp }}/fips-record.txt
+        run: |
+          set -euo pipefail
+          elixir -e 'Application.load(:crypto)' \
+            -e 'unless apply(:crypto, :info_fips, []) == :enabled, do: raise("FIPS mode is not enabled")' \
+            -S mix test
+          test -s "$FIPS_RECORD" || { echo "FAIL: fips_test.exs wrote no record (did it run?)"; exit 1; }
+          { echo "### ${{ matrix.os }}"; sed 's/^/- /' "$FIPS_RECORD"; } | tee -a "$GITHUB_STEP_SUMMARY"
+
   reuse:
     name: REUSE lint
     runs-on: ubuntu-24.04
@@ -170,3 +312,21 @@ jobs:
             fi
           done < /tmp/commits
           exit $fail
+
+  # One required check, so a ruleset names this job and not each leg: a pin bump renames a leg
+  # (the box leg's name carries its OTP version), and before this job every such rename needed
+  # the ruleset edited by hand to merge. Green only when every job above is.
+  gate:
+    name: quality gate
+    if: always()
+    needs: [test, cross-verify, fips, reuse, dco]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: every job succeeded
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          set -euo pipefail
+          echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          echo "$RESULTS" | jq -e 'all(.[]; .result == "success")' > /dev/null

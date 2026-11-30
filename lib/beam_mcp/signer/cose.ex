@@ -40,7 +40,10 @@ defmodule BeamMCP.Signer.COSE do
   are re-issued when the shared registry assigns them; the profile itself is a v0 draft.
 
   **Options read:** `:private_key` and `:public_key`, as `BeamMCP.Signer.MLDSA87` reads them
-  (each the bytes or a zero-arity function; each function called once per signature), and
+  (each the bytes or a zero-arity function; each function called once per signature), or
+  `:remote` (and `:mu`) in place of `:private_key` for a key held in a KMS or an HSM, as
+  `BeamMCP.Signer.MLDSA87` reads them (the ToBeSigned is far below 4,096 bytes, so a remote is
+  asked `{:raw, to_be_signed}` unless `mu: :always`), and
   `:issuer`, the statement's issuer, required: text under N6's text rule (Unicode 15.0.0, no format or bidirectional controls, the NFC quick check YES, at most 65,536 bytes), or `{:bytes, binary}` of at most 65,536 bytes.
   Nothing else: no environment variable, file, configuration or default.
   """
@@ -71,18 +74,17 @@ defmodule BeamMCP.Signer.COSE do
   @impl BeamMCP.Signer
   @spec sign(binary(), keyword()) :: {:ok, binary()} | {:error, term()}
   def sign(canonical_bytes, opts) when is_binary(canonical_bytes) and is_list(opts) do
-    with {:ok, seed} <- Keys.fetch(opts, :private_key, :no_private_key),
+    with {:ok, key} <- Keys.signing_key(opts),
          {:ok, public} <- Keys.fetch(opts, :public_key, :no_public_key),
          {:ok, issuer} <- Keys.fetch(opts, :issuer, :no_issuer),
          {:ok, body} <- body(canonical_bytes, issuer),
          {:ok, public} <- Keys.read(public, :public_key),
-         {:ok, seed} <- Keys.read(seed, :private_key),
+         {:ok, key_opts} <- key_opts(key, opts),
          {:ok, kid} <- Keys.kid(public),
          {:ok, protected} <- header(kid),
          {:ok, to_be_signed} <-
            CBOR.encode(["Signature1", {:bytes, protected}, {:bytes, ""}, {:bytes, body}]),
-         {:ok, signature} <-
-           MLDSA87.sign(to_be_signed, private_key: seed, public_key: public) do
+         {:ok, signature} <- MLDSA87.sign(to_be_signed, [{:public_key, public} | key_opts]) do
       CBOR.encode(%{
         0 => @single_schema,
         1 => {:bytes, body},
@@ -92,6 +94,12 @@ defmodule BeamMCP.Signer.COSE do
   end
 
   def sign(_canonical_bytes, _opts), do: {:error, :bad_arguments}
+
+  defp key_opts({:seed, seed}, _opts) do
+    with {:ok, seed} <- Keys.read(seed, :private_key), do: {:ok, [private_key: seed]}
+  end
+
+  defp key_opts({:remote, remote}, opts), do: Keys.remote_opts(remote, opts)
 
   # The issuer first, so a key function is never called for a call that is refused anyway.
   defp body(canonical_bytes, issuer) do

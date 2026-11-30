@@ -7,12 +7,14 @@ defmodule BeamMCP.Signer.NoKeySourceTest do
   # a call the beam shows.
   use ExUnit.Case, async: true
 
-  alias BeamMCP.Signer.{COSE, Ed25519, MLDSA87}
+  alias BeamMCP.Signer.{COSE, ECDSAP384, Ed25519, KMS, MLDSA87}
   alias BeamMCP.Signer.COSE.{CBOR, HashEnvelope, Keys, Text, Unicode}
 
   @lib Path.wildcard(Path.expand("../../../lib/**/*.ex", __DIR__))
   @source %{
     Ed25519 => "ed25519.ex",
+    ECDSAP384 => "ecdsap384.ex",
+    KMS => "kms.ex",
     MLDSA87 => "mldsa87.ex",
     COSE => "cose.ex",
     CBOR => "cbor.ex",
@@ -43,15 +45,27 @@ defmodule BeamMCP.Signer.NoKeySourceTest do
   # so no context string (RFC 9964: empty for ML-DSA) and no other option can reach OpenSSL.
   @allowed_calls %{
     Ed25519 => %{crypto: [sign: 4], erlang: @erlang},
-    MLDSA87 => %{crypto: [sign: 4, verify: 5], erlang: @erlang}
+    # hash/2 is the SHA-384 a remote key signs (KMS's DIGEST); `:binary` reads r and s.
+    ECDSAP384 => %{
+      crypto: [sign: 4, verify: 5, hash: 2],
+      binary: [decode_unsigned: 1],
+      erlang: @erlang ++ [:<, :>=, :bxor]
+    },
+    # hash_xof/3 is μ for a remote key (FIPS 204 Algorithm 7): SHAKE256, 64 bytes, nothing else.
+    MLDSA87 => %{crypto: [sign: 4, verify: 5, hash_xof: 3], erlang: @erlang}
   }
 
-  # The first two arguments of every `:crypto` call, as literals: the algorithm, and the digest
-  # type `:none`. Any other digest type makes `:crypto` sign a digest of the bytes, which for
-  # ML-DSA is not HashML-DSA but pure ML-DSA over the digest.
-  @crypto_args %{Ed25519 => {:eddsa, :none}, MLDSA87 => {:mldsa87, :none}}
+  # The first two arguments of every `:crypto` sign and verify, as literals: the algorithm, and
+  # the digest type `:none`. Any other digest type makes `:crypto` sign a digest of the bytes,
+  # which for ML-DSA is not HashML-DSA but pure ML-DSA over the digest. `hash_xof/3` (μ for a
+  # remote key) is held to SHAKE256 and 512 bits.
+  @crypto_args %{
+    Ed25519 => {:eddsa, :none},
+    ECDSAP384 => {:ecdsa, :sha384},
+    MLDSA87 => {:mldsa87, :none}
+  }
 
-  test "the package is the three signer modules, the hash envelope, the encoder, the text rule and the key helpers, and no line under lib/ names an environment, file, config or store read" do
+  test "the package is the four signer modules, the KMS shapes, the hash envelope, the encoder, the text rule and the key helpers, and no line under lib/ names an environment, file, config or store read" do
     assert @lib |> Enum.map(&Path.basename/1) |> Enum.sort() ==
              @source |> Map.values() |> Enum.sort()
 
@@ -63,7 +77,7 @@ defmodule BeamMCP.Signer.NoKeySourceTest do
     end
   end
 
-  for module <- [Ed25519, MLDSA87] do
+  for module <- [Ed25519, ECDSAP384, MLDSA87] do
     test "#{inspect(module)} calls only its list outside itself, :crypto with literal algorithm and :none" do
       module = unquote(module)
       forms = forms(module)
@@ -92,8 +106,12 @@ defmodule BeamMCP.Signer.NoKeySourceTest do
       crypto_calls = collect_crypto_args(forms)
       assert crypto_calls != []
 
-      for args <- crypto_calls do
-        assert [{:atom, _, ^algorithm}, {:atom, _, ^digest} | _] = args
+      for {function, args} <- crypto_calls do
+        case function do
+          :hash_xof -> assert [{:atom, _, :shake256}, _data, {:integer, _, 512}] = args
+          :hash -> assert [{:atom, _, :sha384}, _data] = args
+          _sign_or_verify -> assert [{:atom, _, ^algorithm}, {:atom, _, ^digest} | _] = args
+        end
       end
     end
   end
@@ -108,6 +126,8 @@ defmodule BeamMCP.Signer.NoKeySourceTest do
              {Keys, :fetch, 3},
              {Keys, :kid, 1},
              {Keys, :read, 2},
+             {Keys, :remote_opts, 2},
+             {Keys, :signing_key, 1},
              {MLDSA87, :sign, 2},
              {:crypto, :hash, 2},
              {:erlang, :byte_size, 1},
@@ -116,7 +136,7 @@ defmodule BeamMCP.Signer.NoKeySourceTest do
              {:erlang, :is_list, 1}
            ]
 
-    for module <- [COSE, Keys], args <- collect_crypto_args(forms(module)) do
+    for module <- [COSE, Keys], {_function, args} <- collect_crypto_args(forms(module)) do
       assert [{:atom, _, :sha384} | _] = args
     end
 
@@ -140,7 +160,7 @@ defmodule BeamMCP.Signer.NoKeySourceTest do
              hash_final: 1,
              hash_init: 1,
              hash_update: 2,
-             supports: 1
+             verify: 5
            ]
 
     assert {MLDSA87, :sign, 2} in calls
@@ -149,7 +169,9 @@ defmodule BeamMCP.Signer.NoKeySourceTest do
     assert for({BeamMCP.Signer.COSE.Keys, f, a} <- calls, do: {f, a}) == [
              fetch: 3,
              kid: 1,
-             read: 2
+             read: 2,
+             remote_opts: 2,
+             signing_key: 1
            ]
 
     refute Enum.any?(calls, fn {m, _, _} -> m in [Ed25519, COSE] end)
@@ -175,7 +197,18 @@ defmodule BeamMCP.Signer.NoKeySourceTest do
   test "no module under lib/ keeps state in the process dictionary, opens a port or decodes a term" do
     barred = [:put, :get, :erase, :open_port, :binary_to_term, :register, :spawn, :spawn_link]
 
-    for module <- [Ed25519, MLDSA87, COSE, CBOR, Keys, HashEnvelope, Text, Unicode] do
+    for module <- [
+          Ed25519,
+          ECDSAP384,
+          MLDSA87,
+          KMS,
+          COSE,
+          CBOR,
+          Keys,
+          HashEnvelope,
+          Text,
+          Unicode
+        ] do
       assert for({:erlang, f, _a} <- remote_calls(module), f in barred, do: f) == [],
              inspect(module)
     end
@@ -201,7 +234,18 @@ defmodule BeamMCP.Signer.NoKeySourceTest do
     assert {String, :valid?, 1} in calls
     assert Enum.reject(remote_calls(Unicode), &match?({:erlang, :get_module_info, _}, &1)) == []
 
-    for module <- [Ed25519, MLDSA87, COSE, CBOR, Keys, HashEnvelope, Text, Unicode],
+    for module <- [
+          Ed25519,
+          ECDSAP384,
+          MLDSA87,
+          KMS,
+          COSE,
+          CBOR,
+          Keys,
+          HashEnvelope,
+          Text,
+          Unicode
+        ],
         {m, f, _a} <- remote_calls(module) do
       refute m == :unicode or m == :unicode_util or
                (m == String and f in [:normalize, :to_charlist]),
@@ -248,8 +292,8 @@ defmodule BeamMCP.Signer.NoKeySourceTest do
 
   defp collect_crypto_args(forms) do
     walk = fn
-      {:call, _, {:remote, _, {:atom, _, :crypto}, {:atom, _, _}}, args}, acc, rec ->
-        Enum.reduce(args, [args | acc], fn a, acc -> rec.(a, acc, rec) end)
+      {:call, _, {:remote, _, {:atom, _, :crypto}, {:atom, _, function}}, args}, acc, rec ->
+        Enum.reduce(args, [{function, args} | acc], fn a, acc -> rec.(a, acc, rec) end)
 
       t, acc, rec when is_tuple(t) ->
         Enum.reduce(Tuple.to_list(t), acc, fn a, acc -> rec.(a, acc, rec) end)

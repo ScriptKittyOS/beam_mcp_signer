@@ -7,6 +7,33 @@ SPDX-License-Identifier: Apache-2.0
 
 ## [Unreleased]
 
+### Added: ECDSA P-384, keys held in a KMS or an HSM, and a FIPS leg
+
+- **`BeamMCP.Signer.ECDSAP384`**: ECDSA over P-384 with SHA-384 (FIPS 186-5) behind the same
+  `sign/2`, from a local 48-byte key or a `remote:` key. A 96-byte `r || s` signature, checked
+  under the public key, and refused over bytes one bit away, before it is returned.
+- **`remote:` (and `mu:`) on `MLDSA87`, `COSE` and `COSE.HashEnvelope`**: the host's function
+  signs where the key is held, asked `{:raw, bytes}` (at most 4,096 bytes) or
+  `{:external_mu, mu}` (FIPS 204's 64-byte μ, computed here). Every signature is checked as a
+  local one is. The hash envelope judges `remote:` and `mu:` before it reads the first chunk.
+- **`BeamMCP.Signer.KMS`**: AWS KMS's `Sign` input for each request, the `Sign` response's
+  signature, and `GetPublicKey`'s key read strictly. No client and no new dependency.
+- **A FIPS CI leg**: the suite in FIPS mode under OpenSSL FIPS providers 3.5.9 (CMVP #5586) and
+  3.1.2 (CMVP #4985), on x86_64 and aarch64, recording what each signature does there; and one
+  `quality gate` job that is green only when every job is.
+
+### Fixed
+
+- **`COSE.HashEnvelope` refused to sign on every FIPS host.** It asked `crypto:supports/1`
+  whether ML-DSA-87 is offered, and in FIPS mode that list leaves ML-DSA-87 out even where the
+  provider serves it. It now asks by trying a verify. The same fix in the test helper, which
+  would have skipped every ML-DSA-87 test in FIPS mode.
+
+### Documented
+
+- On a FIPS host OTP refuses EdDSA by its own rule (erlang/otp#12305); `Ed25519.sign/2`
+  answers `{:error, :crypto_refused}` there, and its tests run only outside FIPS mode.
+
 ### Changed: patched OTP floors (instruments; no public entry)
 
 - `tools/otp-floors` moves every line to the releases of 2026-11-24, as beam_mcp's does:
@@ -84,8 +111,8 @@ whose `:crypto` is linked to OpenSSL 3.5 or later; elsewhere its modules answer
   verifier that holds only the envelope and the public key. CI's Go and Rust cross-verify jobs
   read the box leg's envelope. coset 0.4.2 refuses it over `crit` [258] (it predates RFC 9995),
   and the Rust check asserts that refusal, then verifies with coset's ToBeSigned.
-- `BeamMCP.Signer.COSE`: the option walk, the key read and the kid moved to a private
-  `BeamMCP.Signer.COSE.Keys`, shared with the hash envelope; its answers do not change.
+- `BeamMCP.Signer.COSE`: the option walk, the key read and the kid moved to the private
+  module BeamMCP.Signer.COSE.Keys, shared with the hash envelope; its answers do not change.
 
 ### Added: `BeamMCP.Signer.COSE`, ML-DSA-87 in COSE with the algorithm and key signed
 

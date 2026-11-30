@@ -5,14 +5,42 @@
 # the tests tagged `:mldsa87` run and the ones tagged `:no_mldsa87` (the refusal a runtime
 # without it answers) do not; elsewhere the other way round. With MLDSA_REQUIRED=1 (CI's box
 # leg) a runtime without it is refused here, so that leg cannot pass by excluding the tests.
-mldsa87? = :mldsa87 in :crypto.supports(:public_keys)
+#
+# Asked by trying, not by `:crypto.supports/1`, which leaves mldsa87 out in FIPS mode even where
+# the provider serves it (erlang/otp#12305): a verify of zeros answers false where ML-DSA-87 works, and
+# raises where it does not.
+mldsa87? =
+  try do
+    is_boolean(
+      :crypto.verify(:mldsa87, :none, <<>>, <<0::size(4627)-unit(8)>>, <<0::size(2592)-unit(8)>>)
+    )
+  rescue
+    _ -> false
+  end
 
 if System.get_env("MLDSA_REQUIRED") == "1" and not mldsa87? do
   raise "MLDSA_REQUIRED=1 and this runtime's :crypto does not offer mldsa87: refused"
 end
 
-# The 10 GiB test (cose_hash_envelope_ten_gb_test.exs) runs only when asked for: `--only ten_gb`.
-ExUnit.start(exclude: [:ten_gb | if(mldsa87?, do: [:no_mldsa87], else: [:mldsa87])])
+# In FIPS mode OTP refuses EdDSA by its own rule, sign and verify alike, whatever the provider
+# approves (erlang/otp#12305): the Ed25519 tests (tagged `:ed25519`) cannot pass there and
+# do not run; fips_test.exs (tagged `:fips`) runs instead and records what each algorithm does.
+# Outside FIPS mode it is the other way round.
+fips? =
+  try do
+    :crypto.info_fips() == :enabled
+  rescue
+    _ -> false
+  end
+
+# The 10 GiB test (cose_hash_envelope_ten_gb_test.exs) runs only when asked for: `--only ten_gb`;
+# the live AWS KMS tests (kms_live_test.exs) likewise, `--only aws_live`.
+ExUnit.start(
+  exclude:
+    [:ten_gb, :aws_live] ++
+      if(mldsa87?, do: [:no_mldsa87], else: [:mldsa87]) ++
+      if(fips?, do: [:ed25519], else: [:fips])
+)
 
 Code.require_file("support/ucd.exs", __DIR__)
 BeamMCP.Signer.Test.UCD.load()

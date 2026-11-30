@@ -7,11 +7,19 @@ SPDX-License-Identifier: Apache-2.0
 
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/14775/badge)](https://www.bestpractices.dev/projects/14775)
 
-Signers for [`beam_mcp`](https://github.com/ScriptKittyOS/beam_mcp)'s canonical connectome
-bytes, through OTP's `:crypto`. Three modules, each implementing core's `BeamMCP.Signer`
-behaviour (`sign/2`) and nothing else, and a fourth for artifacts too large to hold whole:
+> **No CUI.** Do not paste, upload or describe Controlled Unclassified Information in this
+> repository's issues, pull requests or discussions.
 
-- **`BeamMCP.Signer.Ed25519`**: Ed25519 (RFC 8032), a 64-byte signature.
+Signers for [`beam_mcp`](https://github.com/ScriptKittyOS/beam_mcp)'s canonical connectome
+bytes, through OTP's `:crypto`. Four modules, each implementing core's `BeamMCP.Signer`
+behaviour (`sign/2`) and nothing else, a fifth for artifacts too large to hold whole, and the
+wire shapes for a key held in AWS KMS:
+
+- **`BeamMCP.Signer.Ed25519`**: Ed25519 (RFC 8032), a 64-byte signature. Not available in
+  FIPS mode; see [On a FIPS host](#on-a-fips-host).
+- **`BeamMCP.Signer.ECDSAP384`**: ECDSA over P-384 with SHA-384 (FIPS 186-5), a 96-byte
+  `r || s` signature: the FIPS-approved signature on a FIPS host, from a local key or a key in
+  a KMS or an HSM.
 - **`BeamMCP.Signer.MLDSA87`**: ML-DSA-87 (FIPS 204), the post-quantum signature CNSA 2.0
   names, a 4,627-byte signature. It needs an OTP whose `:crypto` is linked to OpenSSL 3.5 or
   later; see [ML-DSA-87](#ml-dsa-87) below.
@@ -21,8 +29,10 @@ behaviour (`sign/2`) and nothing else, and a fourth for artifacts too large to h
 - **`BeamMCP.Signer.COSE.HashEnvelope`** (non-claimed): a file of any size, streamed and
   signed by its SHA-384 as an RFC 9995 COSE Hash Envelope under the same ML-DSA-87. It is not
   a `BeamMCP.Signer`; see [Hash envelope](#hash-envelope-non-claimed) below.
+- **`BeamMCP.Signer.KMS`**: AWS KMS's request and response shapes for a key held there, and
+  no client; see [A key in a KMS or an HSM](#a-key-in-a-kms-or-an-hsm) below.
 
-**What the three sign.** Exactly the bytes `BeamMCP.Connectome.Canonical.encode/2` produces, as
+**What the signers sign.** Exactly the bytes `BeamMCP.Connectome.Canonical.encode/2` produces, as
 `Canonical.signature/3` hands them over; the signature comes back beside them. Nothing else:
 no envelope byte moves, no verdict or receipt is added.
 
@@ -200,11 +210,68 @@ protected = {1: -50, 2: [258], 4: h'<kid>', 16: "<typ>",
   `coset` refuses it over `crit` (it predates RFC 9995), and the Rust check confirms that
   refusal before verifying with coset's ToBeSigned.
 
+## A key in a KMS or an HSM
+
+`MLDSA87`, `COSE`, `COSE.HashEnvelope` and `ECDSAP384` take `remote:` in place of
+`:private_key`: a one-argument function, the host's, that asks the service holding the key to
+sign. This package never sees the key and holds no credential, HTTP client or SDK. The function
+is called with one of:
+
+- `{:raw, bytes}`: ML-DSA-87 over the bytes (at most 4,096, AWS KMS's limit for a raw message);
+- `{:external_mu, mu}`: ML-DSA-87 over the 64-byte μ of FIPS 204, computed here, so the
+  message never leaves the host. `mu: :auto` (the default) sends `:raw` up to 4,096 bytes and
+  μ above; `mu: :always` and `mu: :never` choose one;
+- `{:digest, sha384}`: ECDSA P-384 over the SHA-384 computed here; the answer is DER.
+
+`:public_key` is still required, and every signature is checked under it before it is
+returned, so a service that signs with another key, or another way, is caught on its first call.
+`BeamMCP.Signer.KMS` turns each request into AWS KMS's `Sign` input and reads the response and
+`GetPublicKey`'s key, strictly; the host's own client sends it:
+
+```elixir
+remote = fn request ->
+  with {:ok, body, _} <- AWS.KMS.sign(client, BeamMCP.Signer.KMS.sign_input(key_id, request)),
+       do: BeamMCP.Signer.KMS.signature(body)
+end
+```
+
+Measured against AWS KMS on 2026-11-29: `ML_DSA_87` keys sign pure ML-DSA-87 with the empty
+context in both `RAW` and `EXTERNAL_MU` (both verify under `:crypto` in FIPS mode), and
+`ECC_NIST_P384` keys sign `ECDSA_SHA_384` over a `DIGEST`. Where KMS offers ML-DSA, and which
+certificate covers it, is AWS's to state: KMS's HSM certificate (CMVP #4884) lists ECDSA, not
+ML-DSA, today.
+
+## On a FIPS host
+
+CI runs the suite in FIPS mode (OTP 28.5.0.9 built `--enable-fips`, OpenSSL 3.5.9) under two
+validated OpenSSL FIPS providers, on x86_64 and aarch64, and records what each signature does:
+
+| | provider 3.5.9 (CMVP #5586) | provider 3.1.2 (CMVP #4985) |
+|---|---|---|
+| ECDSA P-384 (`ECDSAP384`) | works | works |
+| ML-DSA-87 (`MLDSA87`, `COSE`, `HashEnvelope`) | works | refused (not in the module) |
+| Ed25519 (`Ed25519`) | refused by OTP | refused by OTP |
+
+OTP's `crypto` refuses EdDSA in FIPS mode by its own rule, signing and verifying alike, even
+where the provider approves it (#5586 does, under FIPS 186-5): reported as
+[erlang/otp#12305](https://github.com/erlang/otp/issues/12305). `Ed25519.sign/2` answers
+`{:error, :crypto_refused}` there. So on a FIPS host the FIPS-approved signature is
+`ECDSAP384`, with `MLDSA87` beside it as the post-quantum one: two independent signatures,
+never one composite. In FIPS mode `crypto:supports/1` also leaves ML-DSA-87 out where it
+works; this package asks by trying instead.
+
+Validation belongs to the module and the operational environments its certificate names; the
+host's FIPS posture is its own build of OTP and OpenSSL on its own platform. The FIPS 140-3
+CMVP Management Manual (section 7.9.2) lets a user run a validated Level 1 software module,
+built unmodified as its security policy describes, on another general-purpose platform with
+the listed or a compatible operating system, and affirm it; the CMVP makes no statement about
+such a port. Whether that affirmation meets a given policy is the host's question.
+
 ## Any module
 
 This package reads the key options, for COSE the issuer, and for the hash envelope its own
-options listed above, and nothing else (`opts[:private_key]`, for ML-DSA-87 `opts[:public_key]`,
-for COSE `opts[:issuer]`). There is no environment variable, no file and no application config.
+options listed above, and nothing else (`opts[:private_key]` or `opts[:remote]` and `opts[:mu]`,
+for ML-DSA-87 and ECDSA P-384 `opts[:public_key]`, for COSE `opts[:issuer]`). There is no environment variable, no file and no application config.
 No key, issuer or `typ` has a default.
 Where the keys live between calls is the host's decision.
 

@@ -6,6 +6,9 @@ defmodule BeamMCP.Signer.Ed25519Test do
   # written anywhere.
   use ExUnit.Case, async: true
 
+  # Not run in FIPS mode, where OTP refuses EdDSA (test_helper.exs; fips_test.exs records it).
+  @moduletag :ed25519
+
   alias BeamMCP.Connectome.{Canonical, Edge, Graph, Node}
   alias BeamMCP.Signer.Ed25519
 
