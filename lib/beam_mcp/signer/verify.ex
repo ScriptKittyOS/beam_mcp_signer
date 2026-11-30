@@ -124,13 +124,20 @@ defmodule BeamMCP.Signer.Verify do
 
   def signatures(_bytes, _signatures, _opts), do: {:error, :bad_arguments}
 
+  # `proper?/1` first: Enum walks a list to its tail and raises on an improper one, and this
+  # module answers rather than raises (a review lane: `require: [:mldsa87 | :x]`).
   defp policy(require) when is_list(require) and require != [] do
-    if Enum.all?(require, &(&1 in @schemes)) and Enum.uniq(require) == require,
-      do: :ok,
-      else: {:error, {:require, :invalid}}
+    if proper?(require) and Enum.all?(require, &(&1 in @schemes)) and
+         Enum.uniq(require) == require,
+       do: :ok,
+       else: {:error, {:require, :invalid}}
   end
 
   defp policy(_require), do: {:error, {:require, :invalid}}
+
+  defp proper?([]), do: true
+  defp proper?([_ | tail]), do: proper?(tail)
+  defp proper?(_tail), do: false
 
   defp scheme_map(map, name) when is_map(map) do
     if Enum.all?(Map.keys(map), &(&1 in @known)), do: :ok, else: {:error, {name, :invalid}}
@@ -343,7 +350,9 @@ defmodule BeamMCP.Signer.Verify do
         {:ok, [typ]}
 
       {:ok, [_ | _] = typs} ->
-        if Enum.all?(typs, &is_binary/1), do: {:ok, typs}, else: {:error, {:typ, :invalid}}
+        if proper?(typs) and Enum.all?(typs, &is_binary/1),
+          do: {:ok, typs},
+          else: {:error, {:typ, :invalid}}
 
       {:ok, _other} ->
         {:error, {:typ, :invalid}}
