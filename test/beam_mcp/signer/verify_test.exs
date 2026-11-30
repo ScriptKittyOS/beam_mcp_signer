@@ -541,10 +541,14 @@ defmodule BeamMCP.Signer.VerifyTest do
 
   # Answers, never raises: an improper list in `:require` or `:typ` was walked by Enum to its
   # tail, which raised FunctionClauseError (a review lane).
-  test "an improper list in :require or :typ is answered as invalid, not raised on" do
+  test "an improper list in :require is answered as invalid, not raised on" do
     assert Verify.signatures("x", %{}, require: [:mldsa87 | :x], keys: %{}) ==
              {:error, {:require, :invalid}}
+  end
 
+  # Signing the envelope needs ML-DSA-87, so this half runs where it is offered.
+  @tag :mldsa87
+  test "an improper list in :typ is answered as invalid, not raised on" do
     {:ok, carrier} = HashEnvelope.sign_stream(["x"], sign_opts())
 
     assert Verify.hash_envelope(carrier, ["x"], public_key: @pub, typ: [@hash_typ | "c"]) ==
