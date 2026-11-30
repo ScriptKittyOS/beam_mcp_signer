@@ -4,7 +4,7 @@
 defmodule BeamMCP.Signer.COSE.HashEnvelopeTenGBTest do
   # A 10 GiB file signed in constant memory, and verified holding only the digest and the
   # signature. The file is sparse (no disk is written, the kernel reads it back as zeros), so
-  # the test costs one SHA-384 pass in the VM and one in `sha384sum`, an implementation outside
+  # the test costs one SHA-512 pass in the VM and one in `sha512sum`, an implementation outside
   # it. Excluded by default; run with `mix test --only ten_gb` (CI's box leg runs it).
   use ExUnit.Case, async: false
 
@@ -59,7 +59,7 @@ defmodule BeamMCP.Signer.COSE.HashEnvelopeTenGBTest do
     end
   end
 
-  test "10 GiB through sign_stream/2: memory stays flat, and the digest is sha384sum's", %{
+  test "10 GiB through sign_stream/2: memory stays flat, and the digest is sha512sum's", %{
     path: path
   } do
     assert File.stat!(path).size == @size
@@ -104,10 +104,10 @@ defmodule BeamMCP.Signer.COSE.HashEnvelopeTenGBTest do
     end
 
     # The verifier holds the carrier and the public key, never the file.
-    assert {:ok, %{digest: digest, payload_hash: -43}} =
+    assert {:ok, %{digest: digest, payload_hash: -44}} =
              HashEnvelopeVerifier.verify(carrier, @pub)
 
-    {out, 0} = System.cmd("sha384sum", [path])
+    {out, 0} = System.cmd("sha512sum", [path])
     [hex | _] = String.split(out)
     assert Base.encode16(digest, case: :lower) == hex
   end

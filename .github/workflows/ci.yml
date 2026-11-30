@@ -65,7 +65,7 @@ jobs:
       - run: mix test
       # The hash envelope's done-when: a 10 GiB file (sparse, so no disk is written) signed in
       # constant memory and verified holding only the digest and the signature, its digest held
-      # to sha384sum's (test/beam_mcp/signer/cose_hash_envelope_ten_gb_test.exs).
+      # to sha512sum's (test/beam_mcp/signer/cose_hash_envelope_ten_gb_test.exs).
       - name: a 10 GiB file signed in constant memory (hash envelope)
         if: matrix.leg == 'box'
         run: mix test --only ten_gb

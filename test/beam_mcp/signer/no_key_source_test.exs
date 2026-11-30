@@ -7,8 +7,8 @@ defmodule BeamMCP.Signer.NoKeySourceTest do
   # a call the beam shows.
   use ExUnit.Case, async: true
 
-  alias BeamMCP.Signer.{COSE, ECDSAP384, Ed25519, KMS, MLDSA87}
-  alias BeamMCP.Signer.COSE.{CBOR, HashEnvelope, Keys, Text, Unicode}
+  alias BeamMCP.Signer.{COSE, ECDSAP384, Ed25519, KMS, MLDSA87, Verify}
+  alias BeamMCP.Signer.COSE.{CBOR, Decode, HashEnvelope, Keys, Text, Unicode}
 
   @lib Path.wildcard(Path.expand("../../../lib/**/*.ex", __DIR__))
   @source %{
@@ -21,7 +21,9 @@ defmodule BeamMCP.Signer.NoKeySourceTest do
     Keys => "keys.ex",
     HashEnvelope => "hash_envelope.ex",
     Text => "text.ex",
-    Unicode => "unicode.ex"
+    Unicode => "unicode.ex",
+    Decode => "decode.ex",
+    Verify => "verify.ex"
   }
 
   @key_source ~r/System\.(get_env|fetch_env!?|cmd)|:os\.(getenv|cmd)|Application\.(get_env|fetch_env!?|get_all_env)|File\.|Path\.expand|~\/|\.ssh|HEX_API_KEY|_KEY"|:persistent_term|:ets\.|Process\.(get|put)|Code\.eval|:init\.get_argument/
@@ -65,7 +67,7 @@ defmodule BeamMCP.Signer.NoKeySourceTest do
     MLDSA87 => {:mldsa87, :none}
   }
 
-  test "the package is the four signer modules, the KMS shapes, the hash envelope, the encoder, the text rule and the key helpers, and no line under lib/ names an environment, file, config or store read" do
+  test "the package is the four signer modules, the KMS shapes, the hash envelope, the encoder and decoder, the text rule, the key helpers and the verifier, and no line under lib/ names an environment, file, config or store read" do
     assert @lib |> Enum.map(&Path.basename/1) |> Enum.sort() ==
              @source |> Map.values() |> Enum.sort()
 
@@ -207,11 +209,64 @@ defmodule BeamMCP.Signer.NoKeySourceTest do
           Keys,
           HashEnvelope,
           Text,
-          Unicode
+          Unicode,
+          Decode,
+          Verify
         ] do
       assert for({:erlang, f, _a} <- remote_calls(module), f in barred, do: f) == [],
              inspect(module)
     end
+  end
+
+  # The verifier verifies and hashes; it never signs, and it reads only its arguments. Its
+  # decoder is pure: no :crypto, no I/O, text judged by the text rule, and the round trip (D18)
+  # through the encoder.
+  test "BeamMCP.Signer.Verify: :crypto.verify/5 and hashing only, never a signing call; the decoder pure" do
+    calls = remote_calls(Verify)
+
+    assert for({:crypto, f, a} <- calls, do: {f, a}) == [
+             hash: 2,
+             hash_final: 1,
+             hash_init: 1,
+             hash_update: 2,
+             verify: 5
+           ]
+
+    for {:verify, args} <- collect_crypto_args(forms(Verify)) do
+      assert [{:atom, _, alg}, {:atom, _, digest} | _] = args
+      assert {alg, digest} in [mldsa87: :none, ecdsa: :sha384]
+    end
+
+    refute Enum.any?(calls, fn {m, f, _} ->
+             m in [MLDSA87, ECDSAP384, Ed25519, COSE, HashEnvelope] or f == :sign
+           end)
+
+    refute Enum.any?(calls, fn {m, _, _} ->
+             m in [
+               System,
+               File,
+               Application,
+               Path,
+               Process,
+               Code,
+               :os,
+               :file,
+               :ets,
+               :persistent_term
+             ]
+           end)
+
+    decode = remote_calls(Decode)
+
+    assert Enum.map(decode, &elem(&1, 0)) |> Enum.uniq() |> Enum.sort() == [
+             CBOR,
+             Text,
+             Enum,
+             :erlang
+           ]
+
+    assert {Text, :check, 1} in decode
+    assert {CBOR, :encode, 1} in decode
   end
 
   test "BeamMCP.Signer.COSE.CBOR: pure encoding, no :crypto, no I/O; text judged by the text rule" do
@@ -244,7 +299,9 @@ defmodule BeamMCP.Signer.NoKeySourceTest do
           Keys,
           HashEnvelope,
           Text,
-          Unicode
+          Unicode,
+          Decode,
+          Verify
         ],
         {m, f, _a} <- remote_calls(module) do
       refute m == :unicode or m == :unicode_util or

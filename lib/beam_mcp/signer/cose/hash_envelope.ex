@@ -27,10 +27,10 @@ defmodule BeamMCP.Signer.COSE.HashEnvelope do
   **What comes back** is one binary, the N6 single-signer carrier, deterministic CBOR:
 
       {0: 0xFFFF0003,                       ; the single-signer carrier
-       1: h'<digest>',                      ; the artifact's SHA-384 (or SHA-512)
+       1: h'<digest>',                      ; the artifact's SHA-512 (or SHA-384)
        2: [h'<protected>', {}, null, h'<signature>']}   ; COSE_Sign1, untagged, detached
 
-  * The **protected header** is `{1: -50, 2: [258], 4: kid, 16: typ, 258: -43, 259: preimage
+  * The **protected header** is `{1: -50, 2: [258], 4: kid, 16: typ, 258: -44, 259: preimage
     type}`, with `260: location` when one is given, and nothing else. `crit` (2) lists 258, so a
     COSE verifier that does not know hash envelopes refuses the signature instead of taking the
     digest for the content. Label 3 (content type) is never written (RFC 9995 §4). `kid` is the
@@ -63,7 +63,11 @@ defmodule BeamMCP.Signer.COSE.HashEnvelope do
     * `:preimage_type`: required. A media type (`type/subtype`, lowercase, no parameters, at
       most 255 bytes), or a CoAP content-format number in 0..65535.
     * `:location`: optional. A hint of 1 to 2,048 printable ASCII bytes; signed, never trusted.
-    * `:payload_hash`: `:sha384` (the default, -43) or `:sha512` (-44).
+    * `:payload_hash`: `:sha512` (the default, -44) or `:sha384` (-43). SHA-512 because the
+      signature is ML-DSA-87: FIPS 204 §5.4 asks that a digest signed in place of a message
+      have at least λ bits of collision strength, and λ is 256 for ML-DSA-87. SHA-512 has 256;
+      SHA-384 has 192, so a SHA-384 envelope is a 192-bit construction under a 256-bit
+      signature. SHA-384 stays for a host that must match a digest it already publishes.
 
   Nothing else: no environment variable, file or configuration.
   """
@@ -107,8 +111,8 @@ defmodule BeamMCP.Signer.COSE.HashEnvelope do
              :not_a_function | :raised | :bad_answer | :not_4627_bytes | {:error, term()}}
 
   @doc """
-  Signs an artifact by `digest`, its SHA-384 (48 bytes) or, with `payload_hash: :sha512`, its
-  SHA-512 (64 bytes), computed by the host.
+  Signs an artifact by `digest`, its SHA-512 (64 bytes) or, with `payload_hash: :sha384`, its
+  SHA-384 (48 bytes), computed by the host.
 
   The module cannot know that the bytes are a digest of anything: only their length is checked.
   So the carrier says that the key holder asserts this digest for an artifact of this type. Where
@@ -177,7 +181,7 @@ defmodule BeamMCP.Signer.COSE.HashEnvelope do
          {:ok, typ} <- Keys.fetch(opts, :typ, :no_typ),
          {:ok, preimage_type} <- Keys.fetch(opts, :preimage_type, :no_preimage_type),
          {:ok, location} <- Keys.fetch(opts, :location, {:default, nil}),
-         {:ok, hash} <- Keys.fetch(opts, :payload_hash, {:default, :sha384}),
+         {:ok, hash} <- Keys.fetch(opts, :payload_hash, {:default, :sha512}),
          {:ok, public} <- Keys.read(public, :public_key),
          {:ok, key} <- early(key, opts),
          {:ok, {alg, length}} <- payload_hash(hash),

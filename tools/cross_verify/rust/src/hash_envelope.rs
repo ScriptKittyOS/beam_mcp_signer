@@ -10,9 +10,9 @@
 //! know hash envelopes, checked first. The rest is read with ciborium, and coset still builds
 //! ToBeSigned (`sig_structure_data`) over the protected bytes as received and the digest, for
 //! aws-lc-rs to verify. The signature does not verify once 258 or 259 is changed; then, the
-//! preimage in hand, the digest is SHA-384 of message.bin.
+//! preimage in hand, the digest is SHA-512 (the default) of message.bin.
 
-use aws_lc_rs::digest::{digest, SHA384};
+use aws_lc_rs::digest::{digest, SHA384, SHA512};
 use aws_lc_rs::signature::{UnparsedPublicKey, ML_DSA_87};
 use ciborium::value::{Integer, Value};
 use coset::{
@@ -103,13 +103,13 @@ pub fn verify(public_key: &[u8], message: &[u8], envelope: &[u8]) {
         || get("header", &h, 2) != Value::Array(vec![Value::Integer(258.into())])
         || get("header", &h, 4).as_bytes().map(|b| b.as_slice()) != Some(kid.as_ref())
         || get("header", &h, 16) != Value::Text(TYP.into())
-        || get("header", &h, 258) != Value::Integer((-43).into())
+        || get("header", &h, 258) != Value::Integer((-44).into())
         || get("header", &h, 259) != Value::Text("application/json".into())
-        || payload.len() != 48
+        || payload.len() != 64
     {
-        fail("hash envelope header: not {1: -50, 2: [258], 4: kid, 16: typ, 258: -43, 259: type} in that order, or the digest is not 48 bytes");
+        fail("hash envelope header: not {1: -50, 2: [258], 4: kid, 16: typ, 258: -44, 259: type} in that order, or the digest is not 64 bytes");
     }
-    println!("ok   protected {{1: -50, 2: [258], 4: kid, 16: typ, 258: -43, 259: type}} in canonical order, no label 3; a 48-byte digest");
+    println!("ok   protected {{1: -50, 2: [258], 4: kid, 16: typ, 258: -44, 259: type}} in canonical order, no label 3; a 64-byte digest");
 
     let key = UnparsedPublicKey::new(&ML_DSA_87, public_key);
     if key
@@ -121,7 +121,7 @@ pub fn verify(public_key: &[u8], message: &[u8], envelope: &[u8]) {
     println!("ok   the signature verifies over ToBeSigned built by coset, holding only the digest");
 
     for (label, value) in [
-        (258, Value::Integer((-44).into())),
+        (258, Value::Integer((-43).into())),
         (259, Value::Text("application/octet-stream".into())),
     ] {
         let mut altered = h.clone();
@@ -143,8 +143,8 @@ pub fn verify(public_key: &[u8], message: &[u8], envelope: &[u8]) {
     }
     println!("ok   it does not verify with the hash algorithm or the preimage type changed");
 
-    if payload != digest(&SHA384, message).as_ref() {
-        fail("the hash envelope's digest is not SHA-384 of the message");
+    if payload != digest(&SHA512, message).as_ref() {
+        fail("the hash envelope's digest is not SHA-512 of the message");
     }
-    println!("ok   with the preimage in hand: the digest is SHA-384 of the message");
+    println!("ok   with the preimage in hand: the digest is SHA-512 of the message");
 }

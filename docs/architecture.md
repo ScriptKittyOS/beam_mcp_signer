@@ -12,7 +12,7 @@ fifth, the hash envelope, sits outside the behaviour and has ML-DSA-87 sign a st
 artifact's digest. Each ML-DSA-87 and ECDSA P-384 path takes its key as a seed or scalar, or as
 `remote:`, a host function that signs where the key is held (a KMS, an HSM); the signature is
 checked here either way. `BeamMCP.Signer.KMS` maps those requests to AWS KMS's wire shapes and
-holds no client.
+holds no client. `BeamMCP.Signer.Verify` checks what all of them make, and signs nothing.
 
 ```text
  host application
@@ -66,9 +66,17 @@ holds no client.
   It judges every option, the public key and the hash before reading a chunk. It builds the
   RFC 9995 protected header (`{1: -50, 2: [258], 4: kid, 16: typ, 258, 259, ?260}`), has
   `BeamMCP.Signer.MLDSA87` sign ToBeSigned over the digest, and returns the same carrier, the
-  digest as its payload. It and COSE share the private module BeamMCP.Signer.COSE.Keys for the option
-  walk, the key read and the kid.
-- **`beam_mcp`** (a dependency, `~> 0.7`): defines the behaviour and produces the bytes. It
+  digest as its payload (SHA-512 by default, SHA-384 when asked). It and COSE share the
+  private module BeamMCP.Signer.COSE.Keys for the option walk, the key read and the kid.
+- **`BeamMCP.Signer.Verify`** (`lib/beam_mcp/signer/verify.ex`), outside the behaviour.
+  `signatures/3` checks raw ML-DSA-87 and ECDSA P-384 signatures over the same bytes under a
+  policy naming every scheme that must verify (all-of; no any-of can be written). `cose/3` and
+  `hash_envelope/3` check the two carriers in the N6 profile's order against the bytes they
+  name, reading them with the private strict decoder BeamMCP.Signer.COSE.Decode (the profile's
+  decoding steps D0 to D18, its limits checked before anything is allocated, and the round trip
+  through the encoder). Its `:crypto` calls are `verify/5` and hashing; it calls no signer and
+  no signing primitive.
+- **`beam_mcp`** (a dependency, `~> 0.7`, tested against 0.12.1): defines the behaviour and produces the bytes. It
   holds no key, calls no signing primitive and does not depend on this package.
 - **Erlang/OTP `:crypto`**: performs Ed25519, ML-DSA-87 and SHA-384, through OpenSSL. This
   package implements no cryptography itself; the CBOR encoder is an encoding, not a primitive.

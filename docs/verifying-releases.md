@@ -56,3 +56,23 @@ gh attestation verify "beam_mcp_signer-${v}.tar" --repo ScriptKittyOS/beam_mcp_s
 ```
 
 `gh attestation` needs GitHub CLI 2.49 or newer.
+
+## Software bill of materials
+
+From `0.5.0` each release's tarball also carries a CycloneDX 1.6 SBOM of its runtime
+dependencies, attested over the same digest by the same workflow (`tools/sbom.sh`, the EEF's
+`mix_sbom` pinned by version and sha256, run on the tag's tree outside `mix.exs`). Verify it and
+fetch it:
+
+```sh
+v=0.5.0
+curl -fsSLO "https://repo.hex.pm/tarballs/beam_mcp_signer-${v}.tar"
+gh attestation verify "beam_mcp_signer-${v}.tar" --repo ScriptKittyOS/beam_mcp_signer \
+  --signer-workflow ScriptKittyOS/beam_mcp_signer/.github/workflows/provenance.yml \
+  --predicate-type https://cyclonedx.org/bom
+gh attestation download "beam_mcp_signer-${v}.tar" --repo ScriptKittyOS/beam_mcp_signer \
+  --predicate-type https://cyclonedx.org/bom
+```
+
+The document is not byte-reproducible (CycloneDX gives each one a fresh serial number and a
+timestamp); the attestation over the tarball's digest is what binds it.
