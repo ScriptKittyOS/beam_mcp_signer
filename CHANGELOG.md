@@ -26,6 +26,12 @@ before it was fixed). No public entry moves.
   refuses a tarball with more than one `metadata.config`, and prints the fingerprint of each key
   that verified. `docs/verifying-releases.md` gives the new commands.
 
+### Changed: the package description
+
+- The hex.pm description names what the package has held since 0.5.0: ML-DSA-87, ECDSA P-384
+  and Ed25519 signers, a verifier, and the AWS KMS mode. It had named Ed25519 and ML-DSA-87
+  only.
+
 ### Changed: who can cause a release signature, stated
 
 - `docs/verifying-releases.md` says who can cause a release signature: a `v*` tag that only the
