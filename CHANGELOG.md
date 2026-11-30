@@ -7,6 +7,17 @@ SPDX-License-Identifier: Apache-2.0
 
 ## [Unreleased]
 
+### Added: a release signature
+
+- Each release tarball is signed with the project's release keys, ML-DSA-87 (FIPS 204) and
+  ECDSA P-384 (FIPS 186-5), both held in AWS KMS. The signatures cover a five-line statement
+  that names the tarball by its SHA-256 (hex.pm's checksum) and its SHA-512. CI signs on the
+  release tag, after holding the tarball to the bytes hex.pm serves. The signature document is
+  attested over the tarball's digest. `tools/release_signature.exs verify` checks it under the
+  keys in `release-keys/`, with every algorithm the reader names required
+  (`docs/verifying-releases.md`). `0.5.0` is signed after its release. This changes no code in
+  the package.
+
 ## [0.5.0] - 2026-11-30
 
 ### Changed: the hash envelope signs SHA-512 by default
