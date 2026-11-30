@@ -72,6 +72,69 @@ gh attestation verify "beam_mcp_signer-${v}.tar" --repo ScriptKittyOS/beam_mcp_s
 
 `gh attestation` needs GitHub CLI 2.49 or newer.
 
+## The release signature
+
+From `1.0.0` each release's tarball is signed with the project's own release keys. `0.5.0` is
+signed after its release. The same keys sign `beam_mcp`'s releases.
+
+| scheme | standard | public key (in `release-keys/`) | sha256 of its DER SubjectPublicKeyInfo |
+|---|---|---|---|
+| `mldsa87` | ML-DSA-87, FIPS 204 | `mldsa87-0b9dc2c7615418b6.pem` | `0b9dc2c7615418b6d9b904d9887125f6e979a84ff3a430e95e2b1f3b401e4648` |
+| `ecdsa_p384_sha384` | ECDSA P-384 with SHA-384, FIPS 186-5 | `ecdsa_p384_sha384-a5f29ff4bb6ba809.pem` | `a5f29ff4bb6ba809564f49d0d9346f68a238854205c74bc08b1bcd9dcb8a6298` |
+
+The private keys are AWS KMS keys and are never exported. CI signs from the tag's run, in a
+GitHub environment that only release tags may use. It reaches KMS through GitHub's OIDC token,
+under a role that may only sign, with each key held to its one algorithm.
+
+What is signed is a statement of five lines, each ending in a line feed:
+
+```text
+beam_mcp release statement v1
+package beam_mcp_signer
+version 1.0.0
+sha256 <the tarball's SHA-256: hex.pm's package checksum>
+sha512 <the tarball's SHA-512>
+```
+
+The ML-DSA-87 signature is pure ML-DSA with an empty context, over the statement's bytes. The
+P-384 signature is ECDSA over the statement's SHA-384, written as `r || s`. SHA-512 is in the
+statement because FIPS 204 §5.4 asks a digest signed under ML-DSA-87 for 256 bits of collision
+strength.
+
+The signature document is attested over the tarball's digest, as the SBOM is. To fetch it and
+check it (ML-DSA-87 needs an OTP whose `:crypto` links OpenSSL 3.5 or later, OTP 28.1 and up):
+
+```sh
+v=1.0.0
+curl -fsSLO "https://repo.hex.pm/tarballs/beam_mcp_signer-${v}.tar"
+gh attestation download "beam_mcp_signer-${v}.tar" --repo ScriptKittyOS/beam_mcp_signer \
+  --predicate-type https://github.com/ScriptKittyOS/beam_mcp/blob/main/docs/provenance.md#the-release-signature
+head -1 sha256:*.jsonl | jq -r '.dsseEnvelope.payload' | base64 -d | jq '.predicate' > signature.json
+elixir tools/release_signature.exs verify "beam_mcp_signer-${v}.tar" signature.json
+```
+
+`verify` rebuilds the statement from the tarball and takes nothing from the document on trust
+except the signatures. It requires both algorithms unless told otherwise. A reader who relies
+on one names only that one, with `--require mldsa87` or `--require ecdsa_p384_sha384`. There is
+no any-of, because a reader who would accept "either" loses the moment someone strips the
+signature they rely on. The tool is this package's `0.5.0` from hex.pm, installed through
+`tools/release_signature.lock` with each package's checksum. Any FIPS 204 or FIPS 186-5
+implementation can do the same check. For example, OpenSSL 3.5 checks the ML-DSA-87 signature:
+
+```sh
+jq -j .statement signature.json > statement.txt
+jq -r .signatures.mldsa87.signature signature.json | base64 -d > mldsa87.sig
+openssl pkeyutl -verify -pubin -inkey release-keys/mldsa87-0b9dc2c7615418b6.pem \
+  -rawin -in statement.txt -sigfile mldsa87.sig
+```
+
+Compare `statement.txt` with what `tools/release_signature.exs statement <tarball>` prints, or
+check its two checksums yourself, before relying on it.
+
+A KMS key is not rotated in place. A new key gets a new file in `release-keys/`, a new
+fingerprint, and a line in the CHANGELOG. A key that signed a release stays in the directory,
+so its releases still verify.
+
 ## Software bill of materials
 
 From `0.5.0` each release's tarball also carries a CycloneDX 1.6 SBOM of its runtime
