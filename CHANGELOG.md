@@ -7,6 +7,31 @@ SPDX-License-Identifier: Apache-2.0
 
 ## [Unreleased]
 
+Fixes from a security pass over `1.0.0` (independent review lanes; each finding reproduced
+before it was fixed). No public entry moves.
+
+### Fixed
+
+- **`BeamMCP.Signer.Verify` raised on an improper list** in `:require` (`signatures/3`) or
+  `:typ` (`hash_envelope/3`), where it answers every other malformed option. It now answers
+  `{:error, {:require, :invalid}}` or `{:error, {:typ, :invalid}}`. Nothing was ever accepted,
+  and no key was involved.
+- **`tools/release_signature.exs verify`** now holds the document's statement to the tarball's
+  two digests and checks the signatures before it reads anything inside the tarball. Before, it
+  scanned the tarball's `metadata.config`, which is Erlang terms, from bytes nobody had vouched
+  for, and a crafted file could exhaust the VM. It takes `--package` and `--version` and refuses
+  any other release, so a genuine older release served in a newer one's place does not pass. It
+  refuses a tarball with more than one `metadata.config`, and prints the fingerprint of each key
+  that verified. `docs/verifying-releases.md` gives the new commands.
+
+### Changed: who can cause a release signature, stated
+
+- `docs/verifying-releases.md` says who can cause a release signature: a `v*` tag that only the
+  repository admin can push (a tag ruleset, added 2026-11-30), and a signing run approved by a
+  required reviewer. Before that day any account with push access could have pushed a `v*` tag
+  carrying its own workflow. The signing service's log shows no signature in that time other
+  than this project's own runs.
+
 ## [1.0.0] - 2026-11-30
 
 The first stable release, paired with `beam_mcp` `1.0.0`. The surface is `0.5.0`'s: no module,

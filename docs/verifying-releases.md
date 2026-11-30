@@ -82,9 +82,16 @@ signed after its release. The same keys sign `beam_mcp`'s releases.
 | `mldsa87` | ML-DSA-87, FIPS 204 | `mldsa87-0b9dc2c7615418b6.pem` | `0b9dc2c7615418b6d9b904d9887125f6e979a84ff3a430e95e2b1f3b401e4648` |
 | `ecdsa_p384_sha384` | ECDSA P-384 with SHA-384, FIPS 186-5 | `ecdsa_p384_sha384-a5f29ff4bb6ba809.pem` | `a5f29ff4bb6ba809564f49d0d9346f68a238854205c74bc08b1bcd9dcb8a6298` |
 
-The private keys are AWS KMS keys and are never exported. CI signs from the tag's run, in a
-GitHub environment that only release tags may use. It reaches KMS through GitHub's OIDC token,
-under a role that may only sign, with each key held to its one algorithm.
+The private keys are AWS KMS keys and are never exported. CI signs from the tag's run, and
+reaches KMS through GitHub's OIDC token, under a role that may only sign, with each key held to
+its one algorithm. Who can cause a signature: the job runs in the `release-signing`
+environment, which admits only `v*` tags; a tag ruleset lets only the repository admin create,
+move or delete a `v*` tag; and each signing run waits for approval by a required reviewer, the
+maintainer or a named second maintainer. Before 2026-11-30 neither the ruleset nor the reviewer
+existed, and any account with push access could have pushed a `v*` tag carrying its own
+workflow (a review lane found it); the signing service's log shows no signature in that time
+other than this project's own runs. The signature does not hold against a compromise of the
+GitHub accounts that tag and approve a release.
 
 What is signed is a statement of five lines, each ending in a line feed:
 
@@ -117,15 +124,18 @@ gh api "repos/ScriptKittyOS/beam_mcp_signer/attestations/sha256:${d}" --jq '.att
 gh attestation verify "beam_mcp_signer-${v}.tar" --repo ScriptKittyOS/beam_mcp_signer --bundle signature.bundle.jsonl \
   --predicate-type "$t" --signer-workflow ScriptKittyOS/beam_mcp_signer/.github/workflows/provenance.yml
 head -1 signature.bundle.jsonl | jq -r '.dsseEnvelope.payload' | base64 -d | jq '.predicate' > signature.json
-elixir tools/release_signature.exs verify "beam_mcp_signer-${v}.tar" signature.json
+elixir tools/release_signature.exs verify "beam_mcp_signer-${v}.tar" signature.json \
+  --package beam_mcp_signer --version "${v}"
 ```
 
 `gh attestation verify` checks who attested the document: this repository's provenance workflow,
 through Sigstore. `tools/release_signature.exs verify` checks the signatures under the project's
 own keys, independent of GitHub and Sigstore. That second check is the one this section exists for.
 
-`verify` rebuilds the statement from the tarball and takes nothing from the document on trust
-except the signatures. It requires both algorithms unless told otherwise. A reader who relies
+`verify` holds the document's statement to the tarball's own two digests and checks the
+signatures before it reads anything inside the tarball; then the tarball's metadata must name
+the release the signature names. `--package` and `--version` make it refuse any other release,
+so a genuine older release served in a newer one's place does not pass: always give them. It requires both algorithms unless told otherwise. A reader who relies
 on one names only that one, with `--require mldsa87` or `--require ecdsa_p384_sha384`. There is
 no any-of, because a reader who would accept "either" loses the moment someone strips the
 signature they rely on. The tool is this package's `0.5.0` from hex.pm, installed through

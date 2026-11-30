@@ -538,4 +538,16 @@ defmodule BeamMCP.Signer.VerifyTest do
       assert envelope(carrier, {:digest, :nope}) == {:error, :bad_arguments}
     end
   end
+
+  # Answers, never raises: an improper list in `:require` or `:typ` was walked by Enum to its
+  # tail, which raised FunctionClauseError (a review lane).
+  test "an improper list in :require or :typ is answered as invalid, not raised on" do
+    assert Verify.signatures("x", %{}, require: [:mldsa87 | :x], keys: %{}) ==
+             {:error, {:require, :invalid}}
+
+    {:ok, carrier} = HashEnvelope.sign_stream(["x"], sign_opts())
+
+    assert Verify.hash_envelope(carrier, ["x"], public_key: @pub, typ: [@hash_typ | "c"]) ==
+             {:error, {:typ, :invalid}}
+  end
 end
