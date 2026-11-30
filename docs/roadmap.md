@@ -20,6 +20,11 @@ are not promised; the order is.
    every publish, and a build-provenance attestation on each release tag.
 4. **Keep current**: security fixes on `SECURITY.md`'s commitments, dependency updates through
    Dependabot, and the OTP/Elixir pairs CI tests moved forward with `beam_mcp`'s.
+5. **After `1.0.0`: verifiers in TypeScript and Python**, published to npm and PyPI, checking
+   the signatures and both carriers exactly as `BeamMCP.Signer.Verify` does, code for code. First
+   a conformance vector set exported from this package's tests (inputs, expected bytes, expected
+   verdict or code), which the Elixir, Go, Rust, TypeScript and Python verifiers all run in CI,
+   so a disagreement between any two fails the build.
 
 ## Will not do
 
