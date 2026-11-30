@@ -216,8 +216,11 @@ defmodule BeamMCP.Signer.COSE.DecodeTest do
     case :rand.uniform(3) do
       1 ->
         i = :rand.uniform(byte_size(bytes)) - 1
-        <<a::binary-size(i), b, c::binary>> = bytes
-        <<a::binary, Bitwise.bxor(b, Bitwise.bsl(1, :rand.uniform(8) - 1))::8, c::binary>>
+        b = :binary.at(bytes, i)
+        flipped = Bitwise.bxor(b, Bitwise.bsl(1, :rand.uniform(8) - 1))
+
+        binary_part(bytes, 0, i) <>
+          <<flipped>> <> binary_part(bytes, i + 1, byte_size(bytes) - i - 1)
 
       2 ->
         binary_part(bytes, 0, :rand.uniform(byte_size(bytes)) - 1)

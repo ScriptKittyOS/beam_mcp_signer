@@ -257,13 +257,11 @@ defmodule BeamMCP.Signer.NoKeySourceTest do
            end)
 
     decode = remote_calls(Decode)
-
-    assert Enum.map(decode, &elem(&1, 0)) |> Enum.uniq() |> Enum.sort() == [
-             CBOR,
-             Text,
-             Enum,
-             :erlang
-           ]
+    # Held to a reach, not an exact list: map syntax compiles to :maps calls on newer Elixirs.
+    assert decode
+           |> Enum.map(&elem(&1, 0))
+           |> Enum.uniq()
+           |> Enum.reject(&(&1 in [CBOR, Text, Enum, :erlang, :maps])) == []
 
     assert {Text, :check, 1} in decode
     assert {CBOR, :encode, 1} in decode
