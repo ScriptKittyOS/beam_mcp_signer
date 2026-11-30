@@ -97,7 +97,7 @@ defmodule BeamMCP.Signer.COSERemoteTest do
     assert_received {:asked, {:raw, tbs}}
     assert byte_size(tbs) < 400
 
-    digest = :crypto.hash(:sha384, Enum.map_join(1..3, &:binary.copy(<<&1>>, 1_000_000)))
+    digest = :crypto.hash(:sha512, Enum.map_join(1..3, &:binary.copy(<<&1>>, 1_000_000)))
     {expected_tbs, signature} = signed_parts(carrier, digest)
     assert tbs == expected_tbs
     assert :crypto.verify(:mldsa87, :none, tbs, signature, @pub)

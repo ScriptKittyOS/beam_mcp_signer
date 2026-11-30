@@ -7,6 +7,41 @@ SPDX-License-Identifier: Apache-2.0
 
 ## [Unreleased]
 
+### Changed: the hash envelope signs SHA-512 by default
+
+- **`BeamMCP.Signer.COSE.HashEnvelope`**: `payload_hash` now defaults to `:sha512` (258 = -44,
+  a 64-byte payload), not `:sha384`. FIPS 204 section 5.4 asks that a digest signed in place of
+  a message have at least the signature's collision strength: 256 bits for ML-DSA-87, which
+  SHA-512 has and SHA-384 (192 bits) does not. A host that passes `payload_hash: :sha384` gets
+  exactly what it got before; one that relied on the default now gets SHA-512, and a
+  `sign_digest/2` caller handing in a 48-byte digest without `payload_hash: :sha384` is
+  answered `{:error, {:digest, :wrong_length}}`. (Under a 192-bit signature such as ECDSA P-384,
+  SHA-384 is already matched; the gap was ML-DSA-87's.)
+
+### Added: a verifier
+
+- **`BeamMCP.Signer.Verify.signatures/3`**: raw ML-DSA-87 and ECDSA P-384 signatures over the
+  same bytes, checked under `require:`, the list of schemes that must all verify. No any-of
+  can be written. A signature the policy does not name is reported as unchecked, not judged.
+- **`Verify.cose/3`** and **`Verify.hash_envelope/3`**: the two carriers, judged in the N6
+  profile's order and refused with its codes, against the canonical bytes or the artifact
+  (streamed, or its digest), which a verified carrier must match. `hash_envelope/3` requires
+  the statement kinds the caller accepts (`typ:`) and judges the whole carrier before reading
+  the artifact.
+- A strict CBOR decoder (private) for them: the profile's decoding steps in order, its size,
+  depth, item and length limits checked before anything is read or allocated, and never a
+  raise on input.
+
+### Changed
+
+- Tested against `beam_mcp` 0.12.1 (the lock moves from 0.10.1); the requirement stays
+  `~> 0.7`.
+- Each release's tarball also carries a CycloneDX 1.6 SBOM attestation over its digest
+  (`tools/sbom.sh`, the EEF's `mix_sbom`, pinned), verified in the same workflow;
+  `docs/verifying-releases.md` shows how to check and fetch it.
+- Docs: ECDSA P-384's COSE name is ESP384 (-51), RFC 9864's fully specified identifier; AWS KMS
+  rotates asymmetric keys only by a new key, so a rotation is a new kid.
+
 ## [0.4.1] - 2026-11-30
 
 ### Fixed: the README

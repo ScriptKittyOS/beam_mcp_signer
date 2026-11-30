@@ -9,8 +9,8 @@ SPDX-License-Identifier: Apache-2.0
 
 Signers for [`beam_mcp`](https://github.com/ScriptKittyOS/beam_mcp)'s canonical connectome
 bytes, through OTP's `:crypto`. Four modules, each implementing core's `BeamMCP.Signer`
-behaviour (`sign/2`) and nothing else, a fifth for artifacts too large to hold whole, and the
-wire shapes for a key held in AWS KMS:
+behaviour (`sign/2`) and nothing else, a fifth for artifacts too large to hold whole, the wire
+shapes for a key held in AWS KMS, and a verifier for all of it:
 
 - **`BeamMCP.Signer.Ed25519`**: Ed25519 (RFC 8032), a 64-byte signature. Not available in
   FIPS mode; see [On a FIPS host](#on-a-fips-host).
@@ -24,10 +24,13 @@ wire shapes for a key held in AWS KMS:
   -50), with the algorithm and the key's thumbprint in the signed bytes; see [COSE](#cose)
   below.
 - **`BeamMCP.Signer.COSE.HashEnvelope`** (non-claimed): a file of any size, streamed and
-  signed by its SHA-384 as an RFC 9995 COSE Hash Envelope under the same ML-DSA-87. It is not
+  signed by its SHA-512 as an RFC 9995 COSE Hash Envelope under the same ML-DSA-87. It is not
   a `BeamMCP.Signer`; see [Hash envelope](#hash-envelope-non-claimed) below.
 - **`BeamMCP.Signer.KMS`**: AWS KMS's request and response shapes for a key held there, and
   no client; see [A key in a KMS or an HSM](#a-key-in-a-kms-or-an-hsm) below.
+- **`BeamMCP.Signer.Verify`**: checks raw signatures under a policy that names every algorithm
+  that must verify, and checks both carriers against the bytes they name; see
+  [Verifying](#verifying) below.
 
 **What the signers sign.** Exactly the bytes `BeamMCP.Connectome.Canonical.encode/2` produces, as
 `Canonical.signature/3` hands them over; the signature comes back beside them. Nothing else:
@@ -135,8 +138,8 @@ body      = {0: 0x85000101,                            ; the statement's schema
                  2: "application/json"}}
 ```
 
-**To verify**, with the canonical bytes beside the carrier and the public key from your own key
-registry:
+**To verify**, `BeamMCP.Signer.Verify.cose/3` does all of this (see [Verifying](#verifying)). By
+hand, with the canonical bytes beside the carrier and the public key from your own key registry:
 
 1. Decode the carrier, the protected header and the body, refusing anything that is not
    deterministic CBOR.
@@ -181,10 +184,10 @@ says that the key holder asserts that digest. What comes back is the same carrie
 COSE's, with the digest as its payload:
 
 ```
-{0: 0xFFFF0003, 1: h'<SHA-384 of the artifact>', 2: [h'<protected>', {}, null, h'<signature>']}
+{0: 0xFFFF0003, 1: h'<SHA-512 of the artifact>', 2: [h'<protected>', {}, null, h'<signature>']}
 
 protected = {1: -50, 2: [258], 4: h'<kid>', 16: "<typ>",
-             258: -43,                                 ; payload-hash-alg: SHA-384
+             258: -44,                                 ; payload-hash-alg: SHA-512
              259: "video/mp4",                         ; preimage-content-type
              260: "<location>"}                        ; optional hint, never trusted
 ```
@@ -195,15 +198,20 @@ protected = {1: -50, 2: [258], 4: h'<kid>', 16: "<typ>",
 - **How a verifier reads it.** `crit` lists 258, so a COSE verifier that does not know hash
   envelopes refuses the signature. One that does needs only the envelope and the public key.
   It rebuilds `["Signature1", protected, h'', digest]` and verifies. When it holds the
-  artifact, it also checks the digest.
+  artifact, it also checks the digest. `BeamMCP.Signer.Verify.hash_envelope/3` does both, and
+  will not verify without the artifact or its digest.
 - **The `typ` is the host's** and required. It is a lowercase media type ending `+cose` that
   names the kind of statement; the connectome's `typ` is refused. The preimage type is per
-  artifact. `payload_hash: :sha512` gives SHA-512 (-44).
+  artifact.
+- **SHA-512 by default** (258 = -44). FIPS 204 section 5.4 asks that a digest signed in place
+  of a message have at least the signature's collision strength, 256 bits for ML-DSA-87.
+  SHA-512 has 256; SHA-384 has 192. `payload_hash: :sha384` (-43) remains for a host that must
+  match a digest it already publishes; the envelope is then a 192-bit construction.
 - **Non-claimed.** The signature is pure ML-DSA-87, not HashML-DSA, but no NSA, NIST or IETF
   text yet names this construction. A verified envelope is judged non-claimed, and
   `BeamMCP.Signer.COSE` stays the claimed path.
 - **Tested.** CI's box leg signs a 10 GiB file, holds the VM's memory growth under 64 MiB and
-  compares the digest with `sha384sum`'s. The Go and Rust verifiers read each run's envelope.
+  compares the digest with `sha512sum`'s. The Go and Rust verifiers read each run's envelope.
   `coset` refuses it over `crit` (it predates RFC 9995), and the Rust check confirms that
   refusal before verifying with coset's ToBeSigned.
 
@@ -242,6 +250,47 @@ context in both `RAW` and `EXTERNAL_MU` (both verify under `:crypto` in FIPS mod
 certificate covers it, is AWS's to state: KMS's HSM certificate (CMVP #4884) lists ECDSA, not
 ML-DSA, today.
 
+**Rotation.** AWS KMS rotates only symmetric keys automatically. An asymmetric key, ML-DSA-87
+or P-384, is rotated by making a new key: a new public key and so a new kid. Point the alias at
+it, publish the new public key, and keep the old one in verifiers' registries for as long as
+signatures made under it must verify.
+
+## Verifying
+
+`BeamMCP.Signer.Verify` checks what the signers make. It answers whether a signature verifies
+under the key it is given; whether that key is the right party's is your key registry's
+question.
+
+**Raw signatures, under a policy.** A host that signs the same bytes with ML-DSA-87 and with
+ECDSA P-384 has readers who rely on different ones. A verifier that accepts whichever one
+verifies serves none of them: strip the signature one reader relies on and the other still
+passes. So `signatures/3` takes `:require`, every scheme that must verify, and checks exactly
+those. There is no any-of.
+
+```elixir
+{:ok, %{verified: [:mldsa87, :ecdsa_p384_sha384], unchecked: []}} =
+  BeamMCP.Signer.Verify.signatures(canonical_bytes,
+    %{mldsa87: ml_dsa_signature, ecdsa_p384_sha384: p384_signature},
+    require: [:mldsa87, :ecdsa_p384_sha384],
+    keys: %{mldsa87: ml_dsa_public_key, ecdsa_p384_sha384: p384_public_key})
+```
+
+`require: [:mldsa87]` accepts the post-quantum signature alone; `require: [:ecdsa_p384_sha384]`
+the P-384 signature alone; both, both. A signature the policy does not name is not judged and is
+listed as `unchecked`. The scheme names are core's (`Canonical.scheme()`). Ed25519 cannot be
+required: OTP refuses it in FIPS mode, and NIST IR 8547 deprecates it after 2030. A refusal
+names the first required scheme that failed and why, for example
+`{:error, {:ecdsa_p384_sha384, :no_signature}}`.
+
+**The carriers.** `cose/3` checks a statement against the canonical bytes, and
+`hash_envelope/3` checks an envelope against the artifact (streamed, or its digest) and the
+statement kinds you accept (`typ:`). Each judges the carrier in the N6 profile's order (strict
+decode, carrier, protected header, kid, signature, then the body and the named bytes) and names
+a refusal by the profile's code (`:kid_not_thumbprint`, `:signature_invalid`,
+`:foreign_digest_mismatch`, ...). A statement verifies as `:claim`, an envelope as
+`:verified_nonclaimed`. The strict decoder is held to the profile's decoding steps and to the
+shared vector set's encoding cases.
+
 ## On a FIPS host
 
 CI runs the suite in FIPS mode (OTP 28.5.0.9 built `--enable-fips`, OpenSSL 3.5.9) under two
@@ -270,8 +319,8 @@ such a port. Whether that affirmation meets a given policy is the host's questio
 
 ## Any module
 
-This package reads the key options, for COSE the issuer, and for the hash envelope its own
-options listed above, and nothing else (`opts[:private_key]` or `opts[:remote]` and `opts[:mu]`,
+This package reads the key options, for COSE the issuer, for the hash envelope its own
+options listed above, and for the verifier its arguments, and nothing else (`opts[:private_key]` or `opts[:remote]` and `opts[:mu]`,
 for ML-DSA-87 and ECDSA P-384 `opts[:public_key]`, for COSE `opts[:issuer]`). There is no environment variable, no file and no application config.
 No key, issuer or `typ` has a default.
 Where the keys live between calls is the host's decision.

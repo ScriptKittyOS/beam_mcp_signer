@@ -28,15 +28,14 @@ are not promised; the order is.
 - **Implement cryptography.** Ed25519, ECDSA P-384 and ML-DSA-87 are OTP's `:crypto`, backed by
   OpenSSL, or the host's key service through `remote:`; this package computes only the digest
   or μ it sends and checks every signature it returns.
-- **Verify signatures or decide what they authorize.** Verification is one standard call any
-  consumer can make; authority is the consumer's. (The ML-DSA-87 signer verifies its own
-  signature before returning it: a check on its output, not a verifier offered to others.)
+- **Decide what a signature authorizes.** Whether a key belongs to the party a consumer
+  thinks it does, and what a verified statement permits, are the consumer's.
 - **Make `beam_mcp` depend on it.** The dependency runs one way.
 
 A second algorithm was added as this page said it would be: ML-DSA-87, as a separate module
-implementing the same behaviour (`BeamMCP.Signer.MLDSA87`), for CNSA 2.0, which names it as
-the signature for national security systems acquired from 2027. A third is not planned; if one
-is ever needed it follows the same rule, decided in the open.
+implementing the same behaviour (`BeamMCP.Signer.MLDSA87`): the post-quantum signature on the
+CNSA 2.0 algorithm list. A third, ECDSA P-384 (`BeamMCP.Signer.ECDSAP384`, `0.4.0`), followed
+the same rule, decided in the open, for hosts whose validated module approves it.
 
 A third module wraps the second rather than adding an algorithm: `BeamMCP.Signer.COSE` signs
 the same ML-DSA-87 inside COSE, so the algorithm and the key are named in the signed bytes and
@@ -44,6 +43,11 @@ not only beside them, in the deterministic-CBOR form (N6) Script Kitty's systems
 RFC 9995 hash envelope, for artifacts too large to hand over whole, is its own module beside
 it (`BeamMCP.Signer.COSE.HashEnvelope`), outside the behaviour. It is not a claimed path until
 its standing under CNSA 2.0 is settled.
+
+A verifier was added in `0.5.0` (`BeamMCP.Signer.Verify`), reversing an earlier "will not do".
+Checking one raw signature is still one standard call, but a host that signs with two keys
+needs a stated rule for which must verify, and the carriers need the profile's checks in order.
+Leaving those to each consumer is where an any-of or a skipped kid check would come from.
 
 ## How it changes
 

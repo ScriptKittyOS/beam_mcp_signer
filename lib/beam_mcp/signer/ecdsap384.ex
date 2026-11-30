@@ -31,7 +31,7 @@ defmodule BeamMCP.Signer.ECDSAP384 do
   another key, are caught on the first call.
 
   **What comes back** is 96 bytes, `r || s`, each 48 bytes big-endian: the fixed form COSE
-  (ES384) and JOSE use. ECDSA signatures are not unique: `s` is not normalised (neither
+  (ESP384, -51, RFC 9864's fully specified name for ECDSA with P-384 and SHA-384) and JOSE use. ECDSA signatures are not unique: `s` is not normalised (neither
   OpenSSL nor KMS makes it low), and `(r, n - s)` verifies too, so a signature's bytes are no
   identifier for what was signed. A DER signature is read strictly (minimal integers, nothing after
   them) and anything else is refused. A verifier holding DER rebuilds it from `r` and `s`.

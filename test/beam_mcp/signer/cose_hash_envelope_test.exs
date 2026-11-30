@@ -65,17 +65,17 @@ defmodule BeamMCP.Signer.COSE.HashEnvelopeTest do
     @describetag :mldsa87
 
     test "{0: 0xFFFF0003, 1: digest, 2: [protected, {}, nil, signature]}, and it verifies" do
-      digest = :crypto.hash(:sha384, "a clip")
+      digest = :crypto.hash(:sha512, "a clip")
       assert {:ok, out} = HashEnvelope.sign_digest(digest, opts())
-      assert {:ok, %{digest: ^digest, payload_hash: -43, typ: @typ}} = verify(out)
+      assert {:ok, %{digest: ^digest, payload_hash: -44, typ: @typ}} = verify(out)
 
       {:ok, %{0 => 0xFFFF0003, 1 => {:bytes, ^digest}, 2 => sign1}} = StrictCBOR.decode(out)
       assert [{:bytes, _protected}, %{}, nil, {:bytes, signature}] = sign1
       assert byte_size(signature) == 4627
     end
 
-    test "the protected header is {1: -50, 2: [258], 4: kid48, 16: typ, 258: -43, 259: type}, nothing else" do
-      {:ok, out} = HashEnvelope.sign_digest(:crypto.hash(:sha384, "a"), opts())
+    test "the protected header is {1: -50, 2: [258], 4: kid48, 16: typ, 258: -44, 259: type}, nothing else" do
+      {:ok, out} = HashEnvelope.sign_digest(:crypto.hash(:sha512, "a"), opts())
       kid = :crypto.hash(:sha384, @thumbprint_prefix <> @pub)
 
       assert StrictCBOR.decode(HashEnvelopeVerifier.protected(out)) ==
@@ -85,14 +85,14 @@ defmodule BeamMCP.Signer.COSE.HashEnvelopeTest do
                   2 => [258],
                   4 => {:bytes, kid},
                   16 => @typ,
-                  258 => -43,
+                  258 => -44,
                   259 => "video/mp4"
                 }}
     end
 
     test "the labels are in canonical order: 1, 2, 4, 16, 258, 259, 260" do
       {:ok, out} =
-        HashEnvelope.sign_digest(:crypto.hash(:sha384, "a"), opts(location: "clips/17.mp4"))
+        HashEnvelope.sign_digest(:crypto.hash(:sha512, "a"), opts(location: "clips/17.mp4"))
 
       protected = HashEnvelopeVerifier.protected(out)
       # a7: seven pairs. 01 38 31: 1 => -50. 02 81 19 01 02: 2 => [258]. 04 58 30: 4 => 48 bytes.
@@ -102,25 +102,41 @@ defmodule BeamMCP.Signer.COSE.HashEnvelopeTest do
       typ = <<0x78, byte_size(@typ)>> <> @typ
       n = byte_size(typ)
 
-      assert <<^typ::binary-size(^n), 0x19, 0x01, 0x02, 0x38, 0x2A, 0x19, 0x01, 0x03, 0x69,
+      assert <<^typ::binary-size(^n), 0x19, 0x01, 0x02, 0x38, 0x2B, 0x19, 0x01, 0x03, 0x69,
                "video/mp4", 0x19, 0x01, 0x04, 0x6C, "clips/17.mp4">> = rest
     end
 
-    test "SHA-512 gives 258 = -44 and a 64-byte payload" do
-      digest = :crypto.hash(:sha512, "a")
-      {:ok, out} = HashEnvelope.sign_digest(digest, opts(payload_hash: :sha512))
-      assert {:ok, %{digest: ^digest, payload_hash: -44}} = verify(out)
+    test "SHA-512 is the default: 258 = -44 and a 64-byte payload, sha512sum's digest" do
+      path = Path.join(System.tmp_dir!(), "hash-envelope-#{System.unique_integer([:positive])}")
+      File.write!(path, "a clip")
+
+      try do
+        {:ok, out} = HashEnvelope.sign_stream(File.stream!(path, 1_048_576), opts())
+        {sum, 0} = System.cmd("sha512sum", [path])
+        digest = sum |> String.split() |> hd() |> Base.decode16!(case: :lower)
+        assert byte_size(digest) == 64
+        assert {:ok, %{digest: ^digest, payload_hash: -44}} = verify(out)
+      after
+        File.rm!(path)
+      end
+    end
+
+    test "SHA-384, when asked, gives 258 = -43 and a 48-byte payload" do
+      digest = :crypto.hash(:sha384, "a")
+      {:ok, out} = HashEnvelope.sign_digest(digest, opts(payload_hash: :sha384))
+      assert {:ok, %{digest: ^digest, payload_hash: -43}} = verify(out)
+      assert {:ok, %{258 => -43}} = StrictCBOR.decode(HashEnvelopeVerifier.protected(out))
     end
 
     test "259 may be a CoAP content-format number" do
-      {:ok, out} = HashEnvelope.sign_digest(:crypto.hash(:sha384, "a"), opts(preimage_type: 42))
+      {:ok, out} = HashEnvelope.sign_digest(:crypto.hash(:sha512, "a"), opts(preimage_type: 42))
       assert {:ok, %{259 => 42}} = StrictCBOR.decode(HashEnvelopeVerifier.protected(out))
       assert {:ok, _} = verify(out)
     end
 
     test "changing any protected label, or the digest, breaks the signature" do
       {:ok, out} =
-        HashEnvelope.sign_digest(:crypto.hash(:sha384, "a"), opts(location: "clips/17.mp4"))
+        HashEnvelope.sign_digest(:crypto.hash(:sha512, "a"), opts(location: "clips/17.mp4"))
 
       {:ok, header} = StrictCBOR.decode(HashEnvelopeVerifier.protected(out))
       {:bytes, <<k0, kid_rest::binary>>} = header[4]
@@ -130,7 +146,7 @@ defmodule BeamMCP.Signer.COSE.HashEnvelopeTest do
             Map.delete(header, 2),
             Map.put(header, 4, {:bytes, <<Bitwise.bxor(k0, 1), kid_rest::binary>>}),
             Map.put(header, 16, "application/vnd.example.b80.other.v0+cose"),
-            Map.put(header, 258, -44),
+            Map.put(header, 258, -43),
             Map.put(header, 259, "application/octet-stream"),
             Map.put(header, 260, "clips/18.mp4")
           ] do
@@ -138,7 +154,7 @@ defmodule BeamMCP.Signer.COSE.HashEnvelopeTest do
         refute HashEnvelopeVerifier.signature_valid?(out, @pub, protected: protected)
       end
 
-      <<d0, digest_rest::binary>> = :crypto.hash(:sha384, "a")
+      <<d0, digest_rest::binary>> = :crypto.hash(:sha512, "a")
 
       refute HashEnvelopeVerifier.signature_valid?(out, @pub,
                digest: <<Bitwise.bxor(d0, 1), digest_rest::binary>>
@@ -148,7 +164,7 @@ defmodule BeamMCP.Signer.COSE.HashEnvelopeTest do
     end
 
     test "hedged: two carriers over one digest differ only in the signature" do
-      digest = :crypto.hash(:sha384, "a")
+      digest = :crypto.hash(:sha512, "a")
       {:ok, one} = HashEnvelope.sign_digest(digest, opts())
       {:ok, two} = HashEnvelope.sign_digest(digest, opts())
       assert HashEnvelopeVerifier.protected(one) == HashEnvelopeVerifier.protected(two)
@@ -180,11 +196,11 @@ defmodule BeamMCP.Signer.COSE.HashEnvelopeTest do
 
     test "a list is a stream too, and the empty stream is the empty preimage" do
       {:ok, out} = HashEnvelope.sign_stream([], opts())
-      empty = :crypto.hash(:sha384, "")
+      empty = :crypto.hash(:sha512, "")
       assert {:ok, %{digest: ^empty}} = verify(out)
 
       {:ok, out} = HashEnvelope.sign_stream(["ab", "c"], opts())
-      abc = :crypto.hash(:sha384, "abc")
+      abc = :crypto.hash(:sha512, "abc")
       assert {:ok, %{digest: ^abc}} = verify(out)
     end
 
@@ -195,7 +211,7 @@ defmodule BeamMCP.Signer.COSE.HashEnvelopeTest do
 
       try do
         {:ok, out} = HashEnvelope.sign_stream(File.stream!(path, 1_048_576), opts())
-        expected = :crypto.hash(:sha384, bytes)
+        expected = :crypto.hash(:sha512, bytes)
         assert {:ok, %{digest: ^expected}} = verify(out)
       after
         File.rm!(path)
@@ -223,7 +239,7 @@ defmodule BeamMCP.Signer.COSE.HashEnvelopeTest do
 
   describe "refusals: answered, never raised, and no key byte in any" do
     test "typ: required, a lowercase media type without parameters ending +cose, never the connectome's" do
-      digest = :crypto.hash(:sha384, "a")
+      digest = :crypto.hash(:sha512, "a")
       assert HashEnvelope.sign_digest(digest, Keyword.delete(opts(), :typ)) == {:error, :no_typ}
 
       for bad <- [
@@ -249,7 +265,7 @@ defmodule BeamMCP.Signer.COSE.HashEnvelopeTest do
     end
 
     test "259: required, a media type under the profile's grammar or a uint below 65,536" do
-      digest = :crypto.hash(:sha384, "a")
+      digest = :crypto.hash(:sha512, "a")
 
       assert HashEnvelope.sign_digest(digest, Keyword.delete(opts(), :preimage_type)) ==
                {:error, :no_preimage_type}
@@ -271,7 +287,7 @@ defmodule BeamMCP.Signer.COSE.HashEnvelopeTest do
     end
 
     test "260: 1 to 2,048 printable ASCII bytes, when given" do
-      digest = :crypto.hash(:sha384, "a")
+      digest = :crypto.hash(:sha512, "a")
 
       for bad <- ["", "a b", "é", String.duplicate("a", 2049), 1, {:bytes, "x"}] do
         assert HashEnvelope.sign_digest(digest, opts(location: bad)) ==
@@ -282,13 +298,15 @@ defmodule BeamMCP.Signer.COSE.HashEnvelopeTest do
 
     test "payload_hash: :sha384 or :sha512, and a digest of that hash's length" do
       for bad <- [:sha256, :sha3_384, "sha384", -43] do
-        assert HashEnvelope.sign_digest(:crypto.hash(:sha384, "a"), opts(payload_hash: bad)) ==
+        assert HashEnvelope.sign_digest(:crypto.hash(:sha512, "a"), opts(payload_hash: bad)) ==
                  {:error, {:payload_hash, :invalid}}
       end
 
       assert HashEnvelope.sign_digest(<<0::256>>, opts()) == {:error, {:digest, :wrong_length}}
 
-      assert HashEnvelope.sign_digest(<<0::384>>, opts(payload_hash: :sha512)) ==
+      assert HashEnvelope.sign_digest(<<0::384>>, opts()) == {:error, {:digest, :wrong_length}}
+
+      assert HashEnvelope.sign_digest(<<0::512>>, opts(payload_hash: :sha384)) ==
                {:error, {:digest, :wrong_length}}
 
       assert HashEnvelope.sign_digest(:not_bytes, opts()) == {:error, :bad_arguments}
@@ -323,7 +341,7 @@ defmodule BeamMCP.Signer.COSE.HashEnvelopeTest do
     end
 
     test "the key answers are MLDSA87's" do
-      digest = :crypto.hash(:sha384, "a")
+      digest = :crypto.hash(:sha512, "a")
 
       assert HashEnvelope.sign_digest(digest, Keyword.delete(opts(), :private_key)) ==
                {:error, :no_private_key}
@@ -339,7 +357,7 @@ defmodule BeamMCP.Signer.COSE.HashEnvelopeTest do
     # early :crypto_refused comes first.
     @tag :mldsa87
     test "a private key function that raises or returns the wrong size" do
-      digest = :crypto.hash(:sha384, "a")
+      digest = :crypto.hash(:sha512, "a")
 
       assert HashEnvelope.sign_digest(digest, opts(private_key: fn -> fn -> @seed end end)) ==
                {:error, {:private_key, :not_32_bytes}}
@@ -355,7 +373,7 @@ defmodule BeamMCP.Signer.COSE.HashEnvelopeTest do
     test "a public key that is not the seed's: no carrier" do
       {other, _} = :crypto.generate_key(:mldsa87, [])
 
-      assert HashEnvelope.sign_digest(:crypto.hash(:sha384, "a"), opts(public_key: other)) ==
+      assert HashEnvelope.sign_digest(:crypto.hash(:sha512, "a"), opts(public_key: other)) ==
                {:error, {:public_key, :does_not_verify}}
     end
 

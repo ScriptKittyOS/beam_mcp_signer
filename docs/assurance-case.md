@@ -27,11 +27,20 @@ and the key (its SHA-384 thumbprint, computed from the public key); changing any
 the signature invalid. It reads the keys and the issuer from nowhere else and keeps nothing.**
 
 **Given the same two keys, a `typ` and a preimage type, `BeamMCP.Signer.COSE.HashEnvelope`
-returns the same carrier, its payload the SHA-384 (or SHA-512) of the stream or digest given.
+returns the same carrier, its payload the SHA-512 (or, when asked, SHA-384) of the stream or
+digest given.
 Its ML-DSA-87 signature covers that digest together with a protected header naming the
 algorithm, the key, the `typ`, the hash algorithm (258, listed in `crit`) and the preimage type
 (259). Changing any of them makes the signature invalid. Memory is independent of the stream's
 length. Every option is judged before the stream is read. It is a non-claimed path.**
+
+**Given bytes, signatures and public keys, `BeamMCP.Signer.Verify.signatures/3` answers `:ok`
+only if every scheme its `:require` names has a signature that verifies under its key over
+exactly those bytes; no policy accepts one of several. Given a carrier, `cose/3` and
+`hash_envelope/3` answer `:ok` only for a strictly decoded N6 carrier whose protected header,
+kid and ML-DSA-87 signature verify under the given key and whose named bytes (the canonical
+bytes, or the artifact or its digest) match; every other input is answered with the profile's
+code, never raised on. The verifier signs nothing and reads only its arguments.**
 
 ## Threat model
 
@@ -53,6 +62,9 @@ read, kept or misused beyond the host's own call.
 | Text a reviewer reads differently from what was signed (a bidirectional or zero-width control, an unassigned or not-NFC code point) | yes | N6's text rule against embedded Unicode 15.0.0 tables, no normaliser; every code point checked in the suite against the data files by a parser of its own |
 | COSE output a verifier reads differently (non-deterministic CBOR, an extra header label, a tagged or attached Sign1) | yes | the encoder writes RFC 8949 §4.2.1 under N6's rules and refuses everything else by name, held to RFC 8949 Appendix A and RFC 9964 A.2 byte for byte; the header is exactly `{1, 4, 16}`; two non-Elixir libraries (fxamacker/cbor, coset) re-read it in CI |
 | Weak randomness | yes | Ed25519 uses none (deterministic, RFC 8032). ML-DSA-87 is hedged: OpenSSL's DRBG supplies the per-signature `rnd`; were it constant, signing would be FIPS 204's deterministic variant, which is also approved. No key is generated here |
+| A verifier that accepts whichever of two signatures verifies, so stripping the one a reader relies on goes unseen | yes | `Verify.signatures/3` takes the schemes that must all verify; an any-of cannot be written; tests strip each of AWS KMS's two recorded signatures in turn |
+| Untrusted carrier bytes exhausting memory or crashing the verifier | yes | the strict decoder checks size, depth, item count and every declared length against the bytes left before reading or allocating (N6 §2.2 D0, D12, D13), never raises on input, and agrees with a separately written decoder on mutated inputs and with the shared vector set's encoding cases |
+| A carrier verified against bytes taken on trust (its own digest) | yes | `cose/3` takes the canonical bytes and `hash_envelope/3` the artifact or its digest, and both check them last (`:foreign_digest_mismatch`) |
 | The host's key storage, the node the host runs, OpenSSL defects | no | the host's and upstream's; stated in `SECURITY.md` |
 | Code already running in the same BEAM node | no | the BEAM has no in-node isolation; any process there can read the host's memory |
 
@@ -71,7 +83,7 @@ read, kept or misused beyond the host's own call.
 
 | principle | here |
 |---|---|
-| Economy of mechanism | four signer modules, one public function each; the hash envelope, two; the KMS shapes, three pure functions and no client; a private encoder and key helpers; remote calls `:crypto.sign/4`, `:crypto.verify/5` for ML-DSA-87's and ECDSA P-384's checks, `:crypto.hash_xof/3` (SHAKE256, μ for a remote ML-DSA-87 key), `:crypto.hash/2` (SHA-384) in COSE, and the streaming hash calls in the hash envelope, pinned by census |
+| Economy of mechanism | four signer modules, one public function each; the hash envelope, two; the KMS shapes, three pure functions and no client; the verifier, three; a private encoder, decoder and key helpers; remote calls `:crypto.sign/4`, `:crypto.verify/5` for ML-DSA-87's and ECDSA P-384's checks, `:crypto.hash_xof/3` (SHAKE256, μ for a remote ML-DSA-87 key), `:crypto.hash/2` (SHA-384) in COSE, and the streaming hash calls in the hash envelope, pinned by census |
 | Fail-safe defaults | no default key; a missing or malformed key is an error, never a signature |
 | Complete mediation | the key is checked on every call; nothing is cached |
 | Open design | standard Ed25519 and ML-DSA-87, verifiable by any implementation; the source is Apache-2.0 |
@@ -88,7 +100,8 @@ read, kept or misused beyond the host's own call.
 | CWE-522 / CWE-256 insufficiently protected credentials | nothing stored; the key's lifetime is the host's call |
 | CWE-338 / CWE-330 weak randomness | Ed25519 uses none; ML-DSA-87's hedging randomness is OpenSSL's DRBG, and its failure degrades to the deterministic variant, not to a key leak |
 | CWE-327 / CWE-326 broken algorithm, short key | Ed25519 with 32-byte seeds (about 128-bit security, NIST-approved in FIPS 186-5); ML-DSA-87 with 32-byte seeds (NIST security category 5, FIPS 204, the CNSA 2.0 signature) |
-| CWE-347 improper signature verification | not applicable to signing; tests verify every signature with an independent call, and ML-DSA-87 verifies its own before returning it |
+| CWE-347 improper signature verification | `Verify` checks every scheme a policy names and the kid against the key given, builds ToBeSigned from the protected bytes as received, and is tested on AWS KMS's recorded signatures and on one defect at a time in signed carriers; each signer still verifies its own signature before returning it |
+| CWE-400 / CWE-770 uncontrolled resource consumption | the decoder's limits and fit checks run before anything is read or allocated; the hash envelope's stream is hashed one chunk at a time |
 | CWE-209 / CWE-532 key in errors or logs | no result echoes input; no clause can raise on its arguments; the reference form keeps the bytes out of every printed term (see "Closed" below) |
 
 ## Closed: the key in an exception report (found 2026-09-23)

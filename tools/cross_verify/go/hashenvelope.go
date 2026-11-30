@@ -8,11 +8,11 @@ package main
 // step:
 //   - the carrier and the protected header are each core-deterministic CBOR;
 //   - the carrier is {0: 0xFFFF0003, 1: digest, 2: [protected, {}, null, signature]};
-//   - the protected header is {1: -50, 2: [258], 4: kid, 16: typ, 258: -43, 259: media type},
-//     with no label 3, and the digest is 48 bytes;
+//   - the protected header is {1: -50, 2: [258], 4: kid, 16: typ, 258: -44, 259: media type},
+//     with no label 3, and the digest is 64 bytes (SHA-512, the default);
 //   - the signature verifies over ToBeSigned ["Signature1", protected, h'', digest], built here,
 //     and not once 258 or 259 is changed;
-//   - then, the preimage in hand, the digest is SHA-384 of message.bin.
+//   - then, the preimage in hand, the digest is SHA-512 of message.bin.
 
 import (
 	"bytes"
@@ -45,14 +45,14 @@ func verifyHashEnvelope(pk *mldsa.PublicKey, publicKey, message, envelope []byte
 	kid := sha512.Sum384(append(bytes.Clone(thumbprintHead), publicKey...))
 	crit, ok := h[2].([]any)
 	if h[1] != int64(-50) || !ok || len(crit) != 1 || crit[0] != int64(258) ||
-		!bytes.Equal(h[4].([]byte), kid[:]) || h[16] != hashTyp || h[258] != int64(-43) ||
+		!bytes.Equal(h[4].([]byte), kid[:]) || h[16] != hashTyp || h[258] != int64(-44) ||
 		h[259] != "application/json" {
-		fail("hash envelope header: not {1: -50, 2: [258], 4: kid, 16: %q, 258: -43, 259: \"application/json\"}", hashTyp)
+		fail("hash envelope header: not {1: -50, 2: [258], 4: kid, 16: %q, 258: -44, 259: \"application/json\"}", hashTyp)
 	}
-	if len(digest) != 48 {
-		fail("hash envelope: the payload is %d bytes, not SHA-384's 48", len(digest))
+	if len(digest) != 64 {
+		fail("hash envelope: the payload is %d bytes, not SHA-512's 64", len(digest))
 	}
-	fmt.Println("ok   protected {1: -50, 2: [258], 4: kid, 16: typ, 258: -43, 259: type}, no label 3; a 48-byte digest")
+	fmt.Println("ok   protected {1: -50, 2: [258], 4: kid, 16: typ, 258: -44, 259: type}, no label 3; a 64-byte digest")
 
 	if err := mldsa.Verify(pk, toBeSigned(protected, digest), signature, nil); err != nil {
 		fail("the hash envelope's signature does not verify over ToBeSigned: %v", err)
@@ -60,7 +60,7 @@ func verifyHashEnvelope(pk *mldsa.PublicKey, publicKey, message, envelope []byte
 	fmt.Println("ok   the signature verifies over ToBeSigned built here, holding only the digest")
 
 	for _, changed := range []map[int64]any{
-		{1: h[1], 2: h[2], 4: h[4], 16: h[16], 258: int64(-44), 259: h[259]},
+		{1: h[1], 2: h[2], 4: h[4], 16: h[16], 258: int64(-43), 259: h[259]},
 		{1: h[1], 2: h[2], 4: h[4], 16: h[16], 258: h[258], 259: "application/octet-stream"},
 	} {
 		altered, _ := deterministic.Marshal(changed)
@@ -70,9 +70,9 @@ func verifyHashEnvelope(pk *mldsa.PublicKey, publicKey, message, envelope []byte
 	}
 	fmt.Println("ok   it does not verify with the hash algorithm or the preimage type changed")
 
-	sum := sha512.Sum384(message)
+	sum := sha512.Sum512(message)
 	if !bytes.Equal(digest, sum[:]) {
-		fail("the hash envelope's digest is not SHA-384 of the message")
+		fail("the hash envelope's digest is not SHA-512 of the message")
 	}
-	fmt.Println("ok   with the preimage in hand: the digest is SHA-384 of the message")
+	fmt.Println("ok   with the preimage in hand: the digest is SHA-512 of the message")
 }
