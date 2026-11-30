@@ -52,9 +52,10 @@ defmodule BeamMCP.Signer.MLDSA87 do
       context (AWS KMS: `MessageType` `EXTERNAL_MU`). The message never leaves the host;
 
   and answers `{:ok, signature}` or `{:error, reason}`. `:mu` chooses: `:auto` (the default)
-  sends `{:raw, bytes}` for at most 4,096 bytes, AWS KMS's limit for a raw message, and
-  `{:external_mu, mu}` above it; `:always` sends μ every time (a key that takes only μ, or a
-  host that sends no content out); `:never` sends the bytes every time. The two forms give
+  sends `{:raw, bytes}` for 1 to 4,096 bytes, AWS KMS's limits for a raw message, and
+  `{:external_mu, mu}` otherwise; `:always` sends μ every time (a key that takes only μ, or a
+  host that sends no content out); `:never` sends the bytes every time, whatever their size,
+  for a service without KMS's limit (AWS KMS itself refuses more than 4,096). The two forms give
   signatures that verify alike: measured against AWS KMS on 2026-11-29, both verify under
   `:crypto`'s pure ML-DSA-87 in FIPS mode. The answer is checked exactly as a local signature
   is, under `:public_key`, which is required here too, so a service that signs with another key
@@ -101,7 +102,9 @@ defmodule BeamMCP.Signer.MLDSA87 do
     * `:private_key_and_remote` -- both are given: one key, held in one place;
     * `{:remote, :not_a_function}` -- `:remote` is not a one-argument function;
     * `{:mu, :invalid}` -- `:mu` is not `:auto`, `:always` or `:never`;
-    * `{:remote, reason}` -- the function answered `{:error, reason}`: the host's own reason;
+    * `{:remote, {:error, reason}}` -- the function answered `{:error, reason}`. The reason is
+      the host's, passed back as it came: this module does not read or clean it, so a host
+      whose client errors carry request details or credentials drops them in its function;
     * `{:remote, :raised}` -- it raised, threw or exited (the reason dropped unread);
     * `{:remote, :bad_answer}` -- it answered anything but `{:ok, binary}` or `{:error, _}`;
     * `{:remote, :not_4627_bytes}` -- it answered a signature of another size.
@@ -221,7 +224,7 @@ defmodule BeamMCP.Signer.MLDSA87 do
           {:error, {:remote, :not_4627_bytes}}
 
         {:answered, {:error, reason}} ->
-          {:error, {:remote, reason}}
+          {:error, {:remote, {:error, reason}}}
 
         {:answered, _other} ->
           {:error, {:remote, :bad_answer}}
@@ -232,11 +235,13 @@ defmodule BeamMCP.Signer.MLDSA87 do
     end
   end
 
-  # AWS KMS signs a raw message of at most 4,096 bytes; above that only μ fits.
+  # AWS KMS signs a raw message of 1 to 4,096 bytes; outside that only μ fits. `:never` is for a
+  # service without that limit, and sends the bytes whatever their size.
   defp request(:never, bytes, _public), do: {:ok, {:raw, bytes}}
 
-  defp request(:auto, bytes, _public) when byte_size(bytes) <= @raw_limit,
-    do: {:ok, {:raw, bytes}}
+  defp request(:auto, bytes, _public)
+       when byte_size(bytes) >= 1 and byte_size(bytes) <= @raw_limit,
+       do: {:ok, {:raw, bytes}}
 
   defp request(_auto_or_always, bytes, public), do: external_mu(bytes, public)
 

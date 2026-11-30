@@ -32,6 +32,22 @@ defmodule BeamMCP.Signer.ECDSAP384Test do
     <<0x30, byte_size(body), body::binary>>
   end
 
+  @n 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFC7634D81F4372DDF581A0DB248B0A77AECEC196ACCC52973
+
+  defp der_of(r, s), do: der(<<r::unsigned-big-384, s::unsigned-big-384>>) |> fix_width(r, s)
+
+  # der/1 takes 96 bytes; a value of n or more needs 49, so it is encoded here directly.
+  defp fix_width(_der, r, s) do
+    int = fn v ->
+      b = :binary.encode_unsigned(v)
+      b = if :binary.first(b) >= 0x80, do: <<0, b::binary>>, else: b
+      <<0x02, byte_size(b), b::binary>>
+    end
+
+    body = int.(r) <> int.(s)
+    <<0x30, byte_size(body), body::binary>>
+  end
+
   defp verify(bytes, raw, pub),
     do: :crypto.verify(:ecdsa, :sha384, bytes, der(raw), [pub, :secp384r1])
 
@@ -131,7 +147,14 @@ defmodule BeamMCP.Signer.ECDSAP384Test do
             @kms_der <> <<0>>,
             <<0x30, 6, 0x02, 1, 0, 0x02, 1, 1>>,
             <<0x30, 7, 0x02, 2, 0, 1, 0x02, 1, 1>>,
-            <<0x30, 6, 0x02, 1, 0x80, 0x02, 1, 1>>
+            <<0x30, 6, 0x02, 1, 0x80, 0x02, 1, 1>>,
+            # s = 0
+            <<0x30, 6, 0x02, 1, 1, 0x02, 1, 0>>,
+            # r = n, the group order, and r = n + 1
+            der_of(@n, 1),
+            der_of(@n + 1, 1),
+            # the long form of a length, which DER refuses for lengths under 128
+            <<0x30, 0x81, 6, 0x02, 1, 1, 0x02, 1, 1>>
           ] do
         assert {:error, {:remote, :not_der}} =
                  ECDSAP384.sign(@kms_message,
@@ -141,8 +164,39 @@ defmodule BeamMCP.Signer.ECDSAP384Test do
       end
     end
 
+    test "a public point off the curve is refused before the service is asked" do
+      <<4, x::binary-size(48), y0, yr::binary>> = @kms_pub
+      me = self()
+      remote = fn r -> send(me, {:asked, r}) && {:ok, @kms_der} end
+
+      for off <- [<<4, x::binary, Bitwise.bxor(y0, 1), yr::binary>>, <<4, 0::768>>] do
+        assert {:error, {:public_key, :not_on_curve}} =
+                 ECDSAP384.sign(@kms_message, remote: remote, public_key: off)
+      end
+
+      refute_received {:asked, _}
+    end
+
+    test "an r or s shorter than 48 bytes is left-padded, and the signature still verifies" do
+      {pub, priv} = pair()
+
+      # About one ECDSA signature in 256 has an r under 2^376 (a leading zero byte).
+      {der, r_len} =
+        Stream.repeatedly(fn -> :crypto.sign(:ecdsa, :sha384, "pad", [priv, :secp384r1]) end)
+        |> Stream.map(fn <<0x30, _, 0x02, lr, _::binary>> = d -> {d, lr} end)
+        |> Enum.find(fn {_d, lr} -> lr < 48 end)
+
+      assert r_len < 48
+
+      assert {:ok, <<0, _::binary-size(95)>> = sig} =
+               ECDSAP384.sign("pad", remote: fn _ -> {:ok, der} end, public_key: pub)
+
+      assert der(sig) == der
+      assert verify("pad", sig, pub)
+    end
+
     test "the service's refusal, a raise, and a bad answer" do
-      assert {:error, {:remote, :throttled}} =
+      assert {:error, {:remote, {:error, :throttled}}} =
                ECDSAP384.sign("x", remote: fn _ -> {:error, :throttled} end, public_key: @kms_pub)
 
       assert {:error, {:remote, :raised}} =

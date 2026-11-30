@@ -20,12 +20,21 @@ defmodule BeamMCP.Signer.KMSTest do
             |> Map.fetch!("public_key")
             |> Base.decode16!()
 
-  # The DER heads of the SubjectPublicKeyInfo AWS KMS returned on 2026-11-29, byte for byte.
-  @mldsa_head Base.decode16!("30820A32300B060960864801650304031303820A2100")
-  @p384_head Base.decode16!("3076301006072A8648CE3D020106052B81040022036200")
+  # The SubjectPublicKeyInfo exactly as AWS KMS's GetPublicKey returned it on 2026-11-29, kept in
+  # the fixtures beside the raw keys; nothing here is rebuilt from this module's own constants.
+  @mldsa_spki "test/fixtures/mldsa87/aws_kms.json"
+              |> File.read!()
+              |> Jason.decode!()
+              |> Map.fetch!("get_public_key_spki_base64")
+              |> Base.decode64!()
+  @p384_spki "test/fixtures/ecdsap384/aws_kms.json"
+             |> File.read!()
+             |> Jason.decode!()
+             |> Map.fetch!("get_public_key_spki_base64")
+             |> Base.decode64!()
 
-  defp mldsa_spki, do: @mldsa_head <> @mldsa_pub
-  defp p384_spki, do: @p384_head <> @p384_pub
+  defp mldsa_spki, do: @mldsa_spki
+  defp p384_spki, do: @p384_spki
 
   describe "sign_input/2" do
     test "each request becomes the Sign input KMS expects, the message base64" do
@@ -96,7 +105,7 @@ defmodule BeamMCP.Signer.KMSTest do
     end
 
     test "anything but the one DER encoding of each key is refused" do
-      <<head::binary-size(byte_size(@p384_head)), 4, point::binary>> = p384_spki()
+      <<head::binary-size(23), 4, point::binary>> = p384_spki()
 
       for bad <- [
             "",

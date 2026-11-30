@@ -217,14 +217,18 @@ protected = {1: -50, 2: [258], 4: h'<kid>', 16: "<typ>",
 sign. This package never sees the key and holds no credential, HTTP client or SDK. The function
 is called with one of:
 
-- `{:raw, bytes}`: ML-DSA-87 over the bytes (at most 4,096, AWS KMS's limit for a raw message);
+- `{:raw, bytes}`: ML-DSA-87 over the bytes (1 to 4,096, AWS KMS's limits for a raw message);
 - `{:external_mu, mu}`: ML-DSA-87 over the 64-byte μ of FIPS 204, computed here, so the
-  message never leaves the host. `mu: :auto` (the default) sends `:raw` up to 4,096 bytes and
-  μ above; `mu: :always` and `mu: :never` choose one;
+  message never leaves the host. `mu: :auto` (the default) sends `:raw` for 1 to 4,096 bytes
+  and μ otherwise; `mu: :always` sends μ every time, and `mu: :never` the bytes every time, for
+  a service without KMS's limit;
 - `{:digest, sha384}`: ECDSA P-384 over the SHA-384 computed here; the answer is DER.
 
-`:public_key` is still required, and every signature is checked under it before it is
-returned, so a service that signs with another key, or another way, is caught on its first call.
+`:public_key` is still required (an ECDSA point off the curve is refused before the service
+is asked), and every signature is checked under it before it is returned, so a service that
+signs with another key, or another way, is caught on its first call. When the function answers
+`{:error, reason}`, the signer answers `{:error, {:remote, {:error, reason}}}` with the reason
+as it came: it is the host's, and this package neither reads nor cleans it.
 `BeamMCP.Signer.KMS` turns each request into AWS KMS's `Sign` input and reads the response and
 `GetPublicKey`'s key, strictly; the host's own client sends it:
 

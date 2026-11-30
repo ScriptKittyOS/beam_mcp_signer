@@ -31,7 +31,9 @@ defmodule BeamMCP.Signer.ECDSAP384 do
   another key, are caught on the first call.
 
   **What comes back** is 96 bytes, `r || s`, each 48 bytes big-endian: the fixed form COSE
-  (ES384) and JOSE use. A DER signature is read strictly (minimal integers, nothing after
+  (ES384) and JOSE use. ECDSA signatures are not unique: `s` is not normalised (neither
+  OpenSSL nor KMS makes it low), and `(r, n - s)` verifies too, so a signature's bytes are no
+  identifier for what was signed. A DER signature is read strictly (minimal integers, nothing after
   them) and anything else is refused. A verifier holding DER rebuilds it from `r` and `s`.
 
   Measured against AWS KMS on 2026-11-29: an `ECDSA_SHA_384` signature over a local SHA-384
@@ -69,7 +71,9 @@ defmodule BeamMCP.Signer.ECDSAP384 do
       an uncompressed point and is answered the same);
     * `{:private_key, :unreadable}`, `{:public_key, :unreadable}` -- a function that raises,
       throws or exits;
-    * `{:remote, :not_a_function}`, `{:remote, reason}`, `{:remote, :raised}`,
+    * `{:public_key, :not_on_curve}` -- 97 bytes that are not a point of P-384, refused before
+      the key is used or the service asked;
+    * `{:remote, :not_a_function}`, `{:remote, {:error, reason}}`, `{:remote, :raised}`,
       `{:remote, :bad_answer}` -- as `BeamMCP.Signer.MLDSA87` answers them;
     * `{:remote, :not_der}` -- the service answered bytes that are not a strict DER ECDSA
       signature for P-384;
@@ -131,10 +135,24 @@ defmodule BeamMCP.Signer.ECDSAP384 do
 
   defp read_public(public) do
     case resolve(public) do
-      {:ok, <<4, _point::binary-size(@public_key_bytes - 1)>> = bytes} -> {:ok, bytes}
+      {:ok, <<4, _point::binary-size(@public_key_bytes - 1)>> = bytes} -> on_curve(bytes)
       {:ok, _other} -> {:error, {:public_key, :not_97_bytes}}
       :unreadable -> {:error, {:public_key, :unreadable}}
     end
+  end
+
+  # A point off P-384 is refused before any key is used or any service is asked (and billed):
+  # a verify of a dummy signature answers false for a point on the curve and raises for one off
+  # it (measured on OpenSSL 3.5.9, FIPS mode on provider 3.5.9 and off).
+  @probe_der <<0x30, 6, 0x02, 1, 1, 0x02, 1, 1>>
+
+  defp on_curve(point) do
+    case :crypto.verify(:ecdsa, :sha384, <<>>, @probe_der, [point, :secp384r1]) do
+      false -> {:ok, point}
+      _true_cannot_happen -> {:error, {:public_key, :not_on_curve}}
+    end
+  catch
+    _kind, _reason -> {:error, {:public_key, :not_on_curve}}
   end
 
   # A reference is called here, once per signature; what it raises, throws or exits is the
@@ -159,7 +177,7 @@ defmodule BeamMCP.Signer.ECDSAP384 do
     with {:ok, digest} <- sha384(bytes) do
       case call(remote, {:digest, digest}) do
         {:answered, {:ok, der}} when is_binary(der) -> {:ok, der}
-        {:answered, {:error, reason}} -> {:error, {:remote, reason}}
+        {:answered, {:error, reason}} -> {:error, {:remote, {:error, reason}}}
         {:answered, _other} -> {:error, {:remote, :bad_answer}}
         :raised -> {:error, {:remote, :raised}}
       end
