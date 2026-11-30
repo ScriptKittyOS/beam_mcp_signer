@@ -89,6 +89,15 @@ defmodule BeamMCP.Signer.MLDSA87RemoteTest do
       assert verify(@small, sig, @kms_pub)
     end
 
+    test "4,097 bytes go as μ; and the empty message too, which KMS cannot take raw (1 to 4,096)" do
+      for bytes <- [:binary.copy("a", 4097), ""] do
+        assert {:error, {:remote, {:error, :this_stand_in_signs_raw_only}}} =
+                 MLDSA87.sign(bytes, remote: local_remote(self()), public_key: @pub)
+
+        assert_received {:asked, {:external_mu, <<_::binary-size(64)>>}}
+      end
+    end
+
     test "mu: :never sends the bytes, however many" do
       assert {:ok, sig} =
                MLDSA87.sign(@large, remote: local_remote(self()), public_key: @pub, mu: :never)
@@ -142,8 +151,12 @@ defmodule BeamMCP.Signer.MLDSA87RemoteTest do
     test "the service's own refusal comes back as its reason" do
       remote = fn _ -> {:error, {:throttled, "Rate exceeded"}} end
 
-      assert {:error, {:remote, {:throttled, "Rate exceeded"}}} =
+      assert {:error, {:remote, {:error, {:throttled, "Rate exceeded"}}}} =
                MLDSA87.sign("x", remote: remote, public_key: @pub)
+
+      # A host that answers {:error, :raised} is told apart from one that raised.
+      assert {:error, {:remote, {:error, :raised}}} =
+               MLDSA87.sign("x", remote: fn _ -> {:error, :raised} end, public_key: @pub)
     end
 
     test "a function that raises, throws or exits: answered, its reason dropped" do

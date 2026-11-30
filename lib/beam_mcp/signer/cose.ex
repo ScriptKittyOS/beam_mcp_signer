@@ -42,8 +42,9 @@ defmodule BeamMCP.Signer.COSE do
   **Options read:** `:private_key` and `:public_key`, as `BeamMCP.Signer.MLDSA87` reads them
   (each the bytes or a zero-arity function; each function called once per signature), or
   `:remote` (and `:mu`) in place of `:private_key` for a key held in a KMS or an HSM, as
-  `BeamMCP.Signer.MLDSA87` reads them (the ToBeSigned is far below 4,096 bytes, so a remote is
-  asked `{:raw, to_be_signed}` unless `mu: :always`), and
+  `BeamMCP.Signer.MLDSA87` reads them (the ToBeSigned is the protected header and the body,
+  under 4,096 bytes unless the issuer is long, and `mu: :auto` picks the raw bytes or μ by its
+  size), and
   `:issuer`, the statement's issuer, required: text under N6's text rule (Unicode 15.0.0, no format or bidirectional controls, the NFC quick check YES, at most 65,536 bytes), or `{:bytes, binary}` of at most 65,536 bytes.
   Nothing else: no environment variable, file, configuration or default.
   """

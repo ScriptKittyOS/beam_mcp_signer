@@ -56,8 +56,9 @@ defmodule BeamMCP.Signer.COSE.HashEnvelope do
       the seed in its closure holds it all along, as any closure does.
     * `:remote` (and `:mu`), in place of `:private_key`: a key held in a KMS or an HSM, as
       `BeamMCP.Signer.MLDSA87` reads them. Judged before any chunk; called once, after the last
-      chunk, with `{:raw, to_be_signed}` (about a hundred bytes: the protected header and the
-      digest), so the artifact never leaves the host either way.
+      chunk, with the ToBeSigned (the protected header and the digest, a few hundred bytes for
+      a short `typ` and `:location`, so `mu: :auto` sends it raw), so the artifact never leaves
+      the host either way.
     * `:typ`: required, as above.
     * `:preimage_type`: required. A media type (`type/subtype`, lowercase, no parameters, at
       most 255 bytes), or a CoAP content-format number in 0..65535.
@@ -100,6 +101,10 @@ defmodule BeamMCP.Signer.COSE.HashEnvelope do
           | :bad_arguments
           | :crypto_refused
           | :self_check_failed
+          | :private_key_and_remote
+          | {:mu, :invalid}
+          | {:remote,
+             :not_a_function | :raised | :bad_answer | :not_4627_bytes | {:error, term()}}
 
   @doc """
   Signs an artifact by `digest`, its SHA-384 (48 bytes) or, with `payload_hash: :sha512`, its

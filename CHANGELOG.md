@@ -7,6 +7,8 @@ SPDX-License-Identifier: Apache-2.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-11-30
+
 ### Added: ECDSA P-384, keys held in a KMS or an HSM, and a FIPS leg
 
 - **`BeamMCP.Signer.ECDSAP384`**: ECDSA over P-384 with SHA-384 (FIPS 186-5) behind the same
@@ -16,6 +18,11 @@ SPDX-License-Identifier: Apache-2.0
   signs where the key is held, asked `{:raw, bytes}` (at most 4,096 bytes) or
   `{:external_mu, mu}` (FIPS 204's 64-byte μ, computed here). Every signature is checked as a
   local one is. The hash envelope judges `remote:` and `mu:` before it reads the first chunk.
+- A remote's own refusal comes back as `{:remote, {:error, reason}}`, the host's reason as it
+  came, told apart from a function that raised (`{:remote, :raised}`) or answered something
+  else (`{:remote, :bad_answer}`). An ECDSA public point off the curve is refused,
+  `{:public_key, :not_on_curve}`, before any key is used or service asked. Under `mu: :auto`
+  the empty message goes as μ, since AWS KMS takes 1 to 4,096 raw bytes.
 - **`BeamMCP.Signer.KMS`**: AWS KMS's `Sign` input for each request, the `Sign` response's
   signature, and `GetPublicKey`'s key read strictly. No client and no new dependency.
 - **A FIPS CI leg**: the suite in FIPS mode under OpenSSL FIPS providers 3.5.9 (CMVP #5586) and

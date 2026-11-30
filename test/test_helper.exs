@@ -9,11 +9,22 @@
 # Asked by trying, not by `:crypto.supports/1`, which leaves mldsa87 out in FIPS mode even where
 # the provider serves it (erlang/otp#12305): a verify of zeros answers false where ML-DSA-87 works, and
 # raises where it does not.
+#
+# A positive control beside it: the KMS fixture's recorded signature must verify (true), so a
+# runtime whose verify answers false to everything is not taken for one that offers ML-DSA-87.
+kms = "test/fixtures/mldsa87/aws_kms.json" |> File.read!() |> Jason.decode!()
+
 mldsa87? =
   try do
-    is_boolean(
-      :crypto.verify(:mldsa87, :none, <<>>, <<0::size(4627)-unit(8)>>, <<0::size(2592)-unit(8)>>)
-    )
+    :crypto.verify(:mldsa87, :none, <<>>, <<0::size(4627)-unit(8)>>, <<0::size(2592)-unit(8)>>) ==
+      false and
+      :crypto.verify(
+        :mldsa87,
+        :none,
+        kms["small"]["message"],
+        Base.decode16!(kms["small"]["raw_signature"]),
+        Base.decode16!(kms["pk"])
+      ) == true
   rescue
     _ -> false
   end

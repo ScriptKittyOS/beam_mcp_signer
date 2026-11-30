@@ -25,7 +25,9 @@ are not promised; the order is.
 
 - **Store, load, generate or rotate keys.** The host holds the key; this package reads it from
   the call's options and nowhere else. That is the package's reason to exist.
-- **Implement cryptography.** Ed25519 and ML-DSA-87 are OTP's `:crypto`, backed by OpenSSL.
+- **Implement cryptography.** Ed25519, ECDSA P-384 and ML-DSA-87 are OTP's `:crypto`, backed by
+  OpenSSL, or the host's key service through `remote:`; this package computes only the digest
+  or μ it sends and checks every signature it returns.
 - **Verify signatures or decide what they authorize.** Verification is one standard call any
   consumer can make; authority is the consumer's. (The ML-DSA-87 signer verifies its own
   signature before returning it: a check on its output, not a verifier offered to others.)
