@@ -434,7 +434,13 @@ defmodule BeamMCP.Signer.VerifyTest do
 
     test "the carrier is judged in full before the first chunk is read" do
       me = self()
-      counted = Stream.map(["a clip"], fn c -> send(me, :read) && c end)
+
+      counted =
+        Stream.map(["a clip"], fn c ->
+          send(me, :read)
+          c
+        end)
+
       {:ok, carrier} = HashEnvelope.sign_stream(["a clip"], sign_opts())
 
       assert envelope(carrier, counted, typ: "application/vnd.example.b80.other.v0+cose") ==
