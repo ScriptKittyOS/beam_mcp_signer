@@ -5,10 +5,14 @@ SPDX-License-Identifier: Apache-2.0
 
 # Architecture
 
-Three modules, one function each, one dependency direction. Ed25519 is drawn below; ML-DSA-87
-takes the same path with two keys and a check before it returns; COSE builds a statement around
-the bytes and has ML-DSA-87 sign that. A fourth, the hash envelope, sits outside the behaviour
-and has ML-DSA-87 sign a streamed artifact's digest.
+Four modules, one function each, one dependency direction. Ed25519 is drawn below; ML-DSA-87
+takes the same path with two keys and a check before it returns; ECDSA P-384 the same, with
+its SHA-384 digest; COSE builds a statement around the bytes and has ML-DSA-87 sign that. A
+fifth, the hash envelope, sits outside the behaviour and has ML-DSA-87 sign a streamed
+artifact's digest. Each ML-DSA-87 and ECDSA P-384 path takes its key as a seed or scalar, or as
+`remote:`, a host function that signs where the key is held (a KMS, an HSM); the signature is
+checked here either way. `BeamMCP.Signer.KMS` maps those requests to AWS KMS's wire shapes and
+holds no client.
 
 ```text
  host application
@@ -54,7 +58,7 @@ and has ML-DSA-87 sign a streamed artifact's digest.
   protected header naming the algorithm (-50) and the key (its SHA-384 thumbprint, computed
   from the public key), has `BeamMCP.Signer.MLDSA87` sign and check the COSE ToBeSigned over
   them, and returns the N6 single-signer carrier. Its one `:crypto` call is SHA-384; it calls
-  no signing primitive. Its encoder, `BeamMCP.Signer.COSE.CBOR` (private), writes
+  no signing primitive. Its encoder, the private module BeamMCP.Signer.COSE.CBOR, writes
   deterministic CBOR under N6's rules and refuses anything else by name.
 - **`BeamMCP.Signer.COSE.HashEnvelope`** (`lib/beam_mcp/signer/cose/hash_envelope.ex`), outside
   the behaviour and non-claimed. It takes `sign_digest/2` (a digest the host has) or
@@ -62,7 +66,7 @@ and has ML-DSA-87 sign a streamed artifact's digest.
   It judges every option, the public key and the hash before reading a chunk. It builds the
   RFC 9995 protected header (`{1: -50, 2: [258], 4: kid, 16: typ, 258, 259, ?260}`), has
   `BeamMCP.Signer.MLDSA87` sign ToBeSigned over the digest, and returns the same carrier, the
-  digest as its payload. It and COSE share `BeamMCP.Signer.COSE.Keys` (private) for the option
+  digest as its payload. It and COSE share the private module BeamMCP.Signer.COSE.Keys for the option
   walk, the key read and the kid.
 - **`beam_mcp`** (a dependency, `~> 0.7`): defines the behaviour and produces the bytes. It
   holds no key, calls no signing primitive and does not depend on this package.

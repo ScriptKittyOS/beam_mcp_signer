@@ -19,6 +19,35 @@ defmodule BeamMCP.Signer.COSE.Keys do
   def fetch([], _name, missing), do: {:error, missing}
   def fetch(_improper_tail, _name, _missing), do: {:error, :bad_arguments}
 
+  # Where the signing key is: `{:seed, reference}` read here, or `{:remote, function}` that signs
+  # where the key is held (BeamMCP.Signer.MLDSA87's `:remote`). Both given is refused; neither is
+  # `:no_private_key`, as before `:remote` existed. The look for `:remote` stops quietly at an
+  # improper tail, so a list `fetch/3` accepts is not refused by it.
+  def signing_key(opts) do
+    case {fetch(opts, :private_key, :no_private_key), find(opts, :remote)} do
+      {{:ok, _seed}, {:ok, _remote}} -> {:error, :private_key_and_remote}
+      {{:ok, seed}, :none} -> {:ok, {:seed, seed}}
+      {{:error, :no_private_key}, {:ok, remote}} -> {:ok, {:remote, remote}}
+      {{:error, reason}, _} -> {:error, reason}
+    end
+  end
+
+  # A remote judged before anything is hashed or encoded: a one-argument function, and `:mu`
+  # one of MLDSA87's three. The options MLDSA87 is then called with.
+  def remote_opts(remote, opts) when is_function(remote, 1) do
+    case find(opts, :mu) do
+      :none -> {:ok, [remote: remote]}
+      {:ok, mode} when mode in [:auto, :always, :never] -> {:ok, [remote: remote, mu: mode]}
+      {:ok, _other} -> {:error, {:mu, :invalid}}
+    end
+  end
+
+  def remote_opts(_not_a_function, _opts), do: {:error, {:remote, :not_a_function}}
+
+  defp find([{name, value} | _], name), do: {:ok, value}
+  defp find([_ | rest], name), do: find(rest, name)
+  defp find(_end, _name), do: :none
+
   # A reference is called once, here, and what it returns must be the key's bytes at their size,
   # MLDSA87's answers for anything else: a function that returns a function is refused here, not
   # resolved a second time downstream, so the kid is never computed from anything but the bytes

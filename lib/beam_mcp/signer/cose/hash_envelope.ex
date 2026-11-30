@@ -54,6 +54,10 @@ defmodule BeamMCP.Signer.COSE.HashEnvelope do
       once, after the last chunk. So a function that fetches the seed from the host's store when
       it is called keeps the seed out of the process while the stream is read; one that captures
       the seed in its closure holds it all along, as any closure does.
+    * `:remote` (and `:mu`), in place of `:private_key`: a key held in a KMS or an HSM, as
+      `BeamMCP.Signer.MLDSA87` reads them. Judged before any chunk; called once, after the last
+      chunk, with `{:raw, to_be_signed}` (about a hundred bytes: the protected header and the
+      digest), so the artifact never leaves the host either way.
     * `:typ`: required, as above.
     * `:preimage_type`: required. A media type (`type/subtype`, lowercase, no parameters, at
       most 255 bytes), or a CoAP content-format number in 0..65535.
@@ -163,28 +167,39 @@ defmodule BeamMCP.Signer.COSE.HashEnvelope do
   # hashing. Each entry point then asks whether ML-DSA-87 is offered at all, so a runtime without
   # it refuses before the stream rather than after.
   defp prepare(opts) do
-    with {:ok, seed} <- Keys.fetch(opts, :private_key, :no_private_key),
+    with {:ok, key} <- Keys.signing_key(opts),
          {:ok, public} <- Keys.fetch(opts, :public_key, :no_public_key),
          {:ok, typ} <- Keys.fetch(opts, :typ, :no_typ),
          {:ok, preimage_type} <- Keys.fetch(opts, :preimage_type, :no_preimage_type),
          {:ok, location} <- Keys.fetch(opts, :location, {:default, nil}),
          {:ok, hash} <- Keys.fetch(opts, :payload_hash, {:default, :sha384}),
          {:ok, public} <- Keys.read(public, :public_key),
-         :ok <- seed_size(seed),
+         {:ok, key} <- early(key, opts),
          {:ok, {alg, length}} <- payload_hash(hash),
          {:ok, kid} <- Keys.kid(public),
          {:ok, protected} <- protected(kid, typ, preimage_type, location, alg) do
-      {:ok, %{seed: seed, public: public, protected: protected, hash: hash, length: length}}
+      {:ok, %{key: key, public: public, protected: protected, hash: hash, length: length}}
     end
   end
 
   # A seed handed in as bytes (or as anything but a function) is judged now; a function's result
-  # is judged when it is called, after the stream.
-  defp seed_size(seed) when is_function(seed, 0), do: :ok
+  # is judged when it is called, after the stream. A remote, and its `:mu`, are judged now: a
+  # 10 GB stream is never read to be refused for a mistyped option.
+  defp early({:seed, seed}, _opts) when is_function(seed, 0), do: {:ok, {:seed, seed}}
 
-  defp seed_size(seed) do
-    with {:ok, _seed} <- Keys.read(seed, :private_key), do: :ok
+  defp early({:seed, seed}, _opts) do
+    with {:ok, _seed} <- Keys.read(seed, :private_key), do: {:ok, {:seed, seed}}
   end
+
+  defp early({:remote, remote}, opts) do
+    with {:ok, remote_opts} <- Keys.remote_opts(remote, opts), do: {:ok, {:remote, remote_opts}}
+  end
+
+  defp key_opts({:seed, seed}) do
+    with {:ok, seed} <- Keys.read(seed, :private_key), do: {:ok, [private_key: seed]}
+  end
+
+  defp key_opts({:remote, remote_opts}), do: {:ok, remote_opts}
 
   defp payload_hash(hash) when is_map_key(@hashes, hash), do: {:ok, Map.fetch!(@hashes, hash)}
   defp payload_hash(_hash), do: {:error, {:payload_hash, :invalid}}
@@ -241,10 +256,22 @@ defmodule BeamMCP.Signer.COSE.HashEnvelope do
 
   defp media_type?(t), do: String.valid?(t) and t =~ @media_type
 
-  # Where `:crypto` does not offer ML-DSA-87 (OTP 27, an OpenSSL before 3.5). MLDSA87 still
-  # answers `:crypto_refused` when it is offered and then will not sign (a FIPS provider).
+  # Where `:crypto` does not offer ML-DSA-87 (OTP 27, an OpenSSL before 3.5, a FIPS provider
+  # without it). Asked by trying, not by `:crypto.supports/1`: in FIPS mode that list leaves
+  # mldsa87 out even where the provider serves it (measured 2026-11-29 on OpenSSL FIPS provider
+  # 3.5.9), so it would refuse every FIPS host. A verify of zeros answers `false` wherever
+  # ML-DSA-87 works and raises wherever it does not. MLDSA87 still answers `:crypto_refused` if
+  # signing itself is then refused.
+  @zero_signature <<0::size(4627)-unit(8)>>
+  @zero_public_key <<0::size(2592)-unit(8)>>
+
   defp offered do
-    if :mldsa87 in :crypto.supports(:public_keys), do: :ok, else: {:error, :crypto_refused}
+    case :crypto.verify(:mldsa87, :none, <<>>, @zero_signature, @zero_public_key) do
+      false -> :ok
+      _true_cannot_happen -> {:error, :crypto_refused}
+    end
+  catch
+    _kind, _reason -> {:error, :crypto_refused}
   end
 
   # The enumerable is the host's code, a file read among it: what it raises, throws or exits is
@@ -264,11 +291,11 @@ defmodule BeamMCP.Signer.COSE.HashEnvelope do
   end
 
   defp sign(digest, signer) do
-    with {:ok, seed} <- Keys.read(signer.seed, :private_key),
+    with {:ok, key_opts} <- key_opts(signer.key),
          {:ok, to_be_signed} <-
            CBOR.encode(["Signature1", {:bytes, signer.protected}, {:bytes, ""}, {:bytes, digest}]),
          {:ok, signature} <-
-           MLDSA87.sign(to_be_signed, private_key: seed, public_key: signer.public) do
+           MLDSA87.sign(to_be_signed, [{:public_key, signer.public} | key_opts]) do
       CBOR.encode(%{
         0 => @single_schema,
         1 => {:bytes, digest},
