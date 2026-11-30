@@ -40,6 +40,21 @@ two machines produce the same bytes. A release published with the script (`--pub
 the checksum hex.pm shows; `0.1.0` and `0.1.1` were built from a working tree before the
 script existed, and are verified by their signed tags only.
 
+The bytes also depend on the Hex that packages them: Hex 2.5.2 and later sort the tarball's
+entries, and from Hex 2.6.0 the metadata records the Hex that built the package (`build_env`),
+so each Hex version gives its own checksum for one tree. The script builds only with the Hex
+`tools/hex-version` names; to reproduce an earlier release, name its Hex:
+
+| releases | built with |
+|---|---|
+| `0.2.0` to `0.5.0` | Hex 2.5.1 |
+| from `1.0.0` | Hex 2.7.0 |
+
+```sh
+mix local.hex 2.5.1 --force    # from inside the clone: a version manager keeps one Hex per Elixir
+RELEASE_HEX=2.5.1 tools/release_tarball.sh v0.5.0 rebuilt-0.5.0.tar
+```
+
 ## Build provenance
 
 From `0.2.1` each release's tarball carries a SLSA build-provenance attestation, made by

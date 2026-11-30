@@ -24,7 +24,9 @@
 # tag's provenance run built e6a51240... with Hex 2.7.0 where the publisher's Hex 2.5.1 built and
 # published 537ae038... from the same tree (2026-11-29). So the publisher and CI build with the
 # Hex this file names, and the script refuses any other with the command that installs it.
-# RELEASE_HEX=<version> overrides the pin to reproduce a release built with another Hex.
+# RELEASE_HEX=<version> overrides the pin to reproduce a release built with another Hex: 0.2.0
+# to 0.5.0 were built with Hex 2.5.1. From Hex 2.6.0 the metadata records the Hex that built the
+# package (`build_env`), so every Hex version gives its own checksum (docs/verifying-releases.md).
 # Needs bash, git, and sha256sum or shasum.
 set -euo pipefail
 ref=${1:?ref (a tag or commit)}; out=${2:?output tarball path}; publish=${3:-}
