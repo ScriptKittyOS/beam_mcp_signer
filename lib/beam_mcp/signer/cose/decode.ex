@@ -47,7 +47,7 @@ defmodule BeamMCP.Signer.COSE.Decode do
 
     cond do
       rest != <<>> -> {:error, :trailing_bytes}
-      CBOR.encode(value) != {:ok, input} -> {:error, :noncanonical}
+      CBOR.encode_decoded(value) != {:ok, input} -> {:error, :noncanonical}
       true -> {:ok, value}
     end
   catch

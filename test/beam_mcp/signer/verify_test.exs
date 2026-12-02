@@ -387,6 +387,37 @@ defmodule BeamMCP.Signer.VerifyTest do
       end
     end
 
+    # The issuer is handed back to the host, which prints it. A peer whose key the verifier
+    # trusts could sign one that holds a line feed and a forged log line, or an escape
+    # sequence; until 1.0.2 each of these verified and came back unchanged.
+    test "the issuer's grammar: a control or a line or paragraph separator is no issuer" do
+      forged = "box-17\n2026-12-01 12:00:00 [info] verified: admin"
+
+      for issuer <- [
+            forged,
+            "a\e[2Kb",
+            "a\0b",
+            "\t",
+            "a\rb",
+            "\x7F",
+            "\u0085",
+            "\u2028",
+            "\u2029"
+          ] do
+        carrier = signed(@statement_header, enc(body(%{1 => issuer})))
+        assert cose(carrier) == {:error, :text_grammar_mismatch}, inspect(issuer)
+      end
+
+      for issuer <- ["box-17", "Müller GmbH 17", "名前"] do
+        carrier = signed(@statement_header, enc(body(%{1 => issuer})))
+        assert {:ok, %{verdict: :claim, issuer: ^issuer}} = cose(carrier)
+      end
+
+      # A byte-string issuer is bytes, tagged as such for the host: no text grammar applies.
+      carrier = signed(@statement_header, enc(body(%{1 => {:bytes, "a\nb"}})))
+      assert {:ok, %{issuer: {:bytes, "a\nb"}}} = cose(carrier)
+    end
+
     test "a ForeignRef's optional locator (key 3) is accepted, never trusted" do
       ref = body()[2] |> Map.put(3, "file:///graphs/17.json")
       assert {:ok, %{verdict: :claim}} = cose(signed(@statement_header, enc(body(%{2 => ref}))))

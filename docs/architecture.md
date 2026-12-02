@@ -5,7 +5,8 @@ SPDX-License-Identifier: Apache-2.0
 
 # Architecture
 
-Four modules, one function each, one dependency direction. Ed25519 is drawn below; ML-DSA-87
+Four signing modules behind one behaviour, one function each, one dependency direction, and
+three more beside them (the hash envelope, the KMS request shapes, the verifier). Ed25519 is drawn below; ML-DSA-87
 takes the same path with two keys and a check before it returns; ECDSA P-384 the same, with
 its SHA-384 digest; COSE builds a statement around the bytes and has ML-DSA-87 sign that. A
 fifth, the hash envelope, sits outside the behaviour and has ML-DSA-87 sign a streamed
@@ -78,7 +79,8 @@ holds no client. `BeamMCP.Signer.Verify` checks what all of them make, and signs
   no signing primitive.
 - **`beam_mcp`** (a dependency, `~> 0.12 or ~> 1.0`, tested against 1.0.0): defines the behaviour and produces the bytes. It
   holds no key, calls no signing primitive and does not depend on this package.
-- **Erlang/OTP `:crypto`**: performs Ed25519, ML-DSA-87 and SHA-384, through OpenSSL. This
+- **Erlang/OTP `:crypto`**: performs Ed25519, ML-DSA-87, ECDSA P-384, SHA-384, SHA-512 and
+  SHAKE256, through OpenSSL. This
   package implements no cryptography itself; the CBOR encoder is an encoding, not a primitive.
 
 ## Properties the arrangement keeps

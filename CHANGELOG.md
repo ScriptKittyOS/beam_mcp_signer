@@ -7,6 +7,103 @@ SPDX-License-Identifier: Apache-2.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **A signed issuer could hold a line feed, an escape sequence or a NUL, and the verifier
+  handed it back.** The text rule every string is held to is a floor: it refuses unassigned,
+  format and not-NFC code points and admits controls, leaving those to each field's grammar.
+  The media type, the `typ` and the location have one. The statement's issuer had none, so
+  `COSE.sign/2` signed, and `Verify.cose/3` verified and returned, an issuer such as
+  `"box-17\n2026-12-01 12:00:00 [info] verified: admin"`, an erase-line sequence, or text
+  split by U+2028. It needs a key the verifier trusts; where several parties hold such keys,
+  one of them could write lines into another's log or drive its terminal through the issuer
+  it printed. A text issuer now admits no control character and no line or paragraph
+  separator (general categories Cc, Zl and Zp, 67 code points, from the pinned Unicode 15.0.0
+  data): `sign/2` answers `{:error, {:issuer, :invalid}}`, and `Verify.cose/3` answers
+  `{:error, :text_grammar_mismatch}` after the signature verifies. The text rule itself is
+  unchanged. **Who this changes:** a host whose issuer holds a tab or a line end (a name read
+  from a file and not trimmed, say): signing is refused until it is trimmed, and a statement
+  already signed with such an issuer no longer verifies. **Not covered:** two issuers that
+  look alike. Look-alike letters and invisible fillers (U+034F, U+3164) are not refused; print
+  an issuer quoted (`inspect/1`) and compare issuers as bytes. A byte-string issuer is
+  unchanged and comes back tagged as bytes.
+- **A megabyte of text in a carrier cost the verifier a quarter of a second before any
+  signature was checked.** The text rule looked every code point up in five tables, and a
+  decode ran it twice, once reading and once in the round trip that checks the encoding is
+  the canonical one. A byte below 0x80 now passes without a lookup, and the round trip does
+  not put the same strings to the rule again. Measured on a 983 KB carrier of fifteen text
+  strings: ASCII 225 ms before, 2 ms now; two-byte characters 116 ms, now 66; three-byte 85,
+  now 46; four-byte 65, now 36. The answers are the same: the suite holds the rule to the
+  Unicode data files for every code point and for 20,000 random sequences.
+- **Pages that no longer matched the code.** `SECURITY.md` said the package does not verify
+  others' signatures; `BeamMCP.Signer.Verify` has since `0.5.0`. `docs/architecture.md`
+  counted four modules and three primitives; there are seven modules a host can call, and
+  `:crypto` also performs ECDSA P-384, SHA-512 and SHAKE256 here. `docs/security-review.md`
+  asked nothing about ECDSA P-384, the remote signers, the KMS request shapes, the verifier
+  or the release signature. `BeamMCP.Signer.MLDSA87` said a bad `:mu` is refused; it is read
+  only with `:remote`. `docs/assurance-case.md` answered "yes" for text a reviewer reads
+  differently; it now has a row for what the issuer's grammar refuses and a row, answered
+  "no", for issuers that look alike.
+
+### Fixed: the repository's tools and workflows
+
+None of this is in the package: `tools/`, `.github/` and `docs/verifying-releases.md` are what
+a maintainer and a release's reader run from the repository. The same changes are in
+`beam_mcp`.
+
+- **`tools/release_signature.exs verify` could print a line reading `verified:` on a run that
+  failed.** The signature document is a file anyone can write, and its `key` field was printed
+  as it came in the failure message: a `key` holding a line break put a second line on the
+  terminal, and that line could say anything. The exit status was 1, so a script that checked
+  the status was not fooled; a person or an agent reading the terminal could be. Nothing from
+  the document is printed now but a `key` that is `sha256:` and 64 hex digits, a value from the
+  command line or a tarball is printed quoted with every character outside printable ASCII as
+  an escape, and a run that stops on anything unforeseen ends in one line, not a stacktrace.
+  The document is read up to 65,536 bytes (a real one is under 8,000).
+- **`verify` without `--package` and `--version` accepted any release the keys had signed**:
+  the other package's tarball, or an older release, in this one's place (measured with two
+  releases signed by test keys: `verified: other_pkg 9.9.8`, exit 0). Every documented command
+  gave both flags. They are now required, and a run without them exits 2. **Who this
+  changes:** a script that called `verify` with neither flag; give it both.
+- **`tools/release_signature.exs statement` read inside a tarball nothing had vouched for.**
+  The page sent a reader who had checked the signatures with OpenSSL to this command, and it
+  scanned the tarball's `metadata.config` (Erlang terms) straight away: the class `1.0.1`
+  closed in `verify`. It now takes `--against STATEMENT.txt`, compares the tarball's two digests
+  with that statement's before it reads anything inside, and exits 0 only when the tarball's
+  own metadata names the same release. **Who this changes:** anyone who ran `statement
+  <tarball>` alone; it exits 2 and says what to pass. ``docs/verifying-releases.md`` gives the command.
+- **No test ran `verify`.** One file now does, in a VM of its own as a consumer runs it, with
+  keys made in the test: a release that verifies, and a changed tarball, another package, an
+  older version, a tarball naming itself twice, a signature by a key that is not published, and
+  the forged-line document, each of which must exit non-zero and print `verified:` nowhere.
+  The published `1.0.1` release verifies under the changed tool.
+- **The page verified a release tag with `git tag -v` after importing every key on a GitHub
+  account**, and asked the reader to compare the fingerprint by eye. `git tag -v` says "Good
+  signature" for any key in the keyring. The commands now use a keyring of their own and pass
+  only when the signature's primary key has the fingerprint the page gives.
+- **``docs/verifying-releases.md`` said a key that signed a release stays in `release-keys/`**, with no rule for a
+  key that is compromised. It now says such a key's file is deleted, and why that matters:
+  `verify` accepts any key in the directory that a document names.
+- **`tools/advisory_watch.exs` passed over advisories it could not match.** It read each
+  locked package's repository advisories and kept only the entries whose ecosystem and package
+  name were spelled exactly as Hex spells them: an entry under the ecosystem `other`, with no
+  ecosystem, or with the name in another spelling was dropped as clean. It took the first
+  GitHub link in a package's registry entry as its repository, whatever that link was. And it
+  saw nothing filed in a repository other than the package's own. Now an entry that is not
+  plainly about another package is held to the locked version, an advisory that names no
+  package at all is `NOT MEASURED`, every GitHub repository the registry entry links to is
+  read, and GitHub's global advisory database is asked about each package and version beside
+  the repositories. Not in their place: on 2026-12-02 the global database held 7 advisories
+  for `bandit`, the newest from May, and Bandit's repository published 28. Advisory text is
+  printed quoted, as it goes into a CI log.
+- **`.github/workflows/provenance.yml`, five things a review read in it.** A manual run's `ref`
+  was given to `git show`, and what that printed to `mix local.hex`, before any step held the
+  ref to a release tag: it is now held to this run's commit or an existing `v` tag first, and
+  the Hex version read is held to a version. The built version and digest were pasted into
+  scripts by expression; they arrive through `env:`. The attest job's checkout left the job's
+  token in `.git/config`; it no longer does. The attest job ran
+  on `ubuntu-latest`; it names its image, as the other jobs do.
+
 ## [1.0.1] - 2026-11-30
 
 Fixes from a security pass over `1.0.0` (independent review lanes; each finding reproduced

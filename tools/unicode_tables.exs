@@ -1,12 +1,13 @@
 # SPDX-FileCopyrightText: 2026 Sudo Apt Holdings LLC
 # SPDX-License-Identifier: Apache-2.0
 #
-# Writes BeamMCP.Signer.COSE.Unicode, the N6 text rule's four tables, from the Unicode 15.0.0
-# data files in <dir> (tools/unicode_tables.sh fetches and pins them):
+# Writes BeamMCP.Signer.COSE.Unicode, the N6 text rule's four tables and the issuer grammar's
+# one, from the Unicode 15.0.0 data files in <dir> (tools/unicode_tables.sh fetches and pins them):
 #
 #   elixir tools/unicode_tables.exs <dir> <out.ex>
 #
-# Cn and Cf from DerivedGeneralCategory.txt; ccc from DerivedCombiningClass.txt (UnicodeData.txt's
+# Cn and Cf, and Cc with Zl and Zp (controls and the line and paragraph separators, which the
+# statement's issuer may not hold), from DerivedGeneralCategory.txt; ccc from DerivedCombiningClass.txt (UnicodeData.txt's
 # field 3, extracted); NFC_QC No and Maybe from DerivedNormalizationProps.txt. Each table is a
 # tuple of ranges sorted by first code point, adjacent ranges of one value merged, so a lookup is
 # a binary search over a literal. Prints each table's code-point count, for the profile's figures
@@ -44,11 +45,13 @@ read = fn file, keep ->
 end
 
 gc = fn cat -> fn [c] -> if c == cat, do: true end end
+gcs = fn cats -> fn [c] -> if c in cats, do: true end end
 qc = fn value -> fn fields -> if fields == ["NFC_QC", value], do: true end end
 
 tables = [
   unassigned: read.("DerivedGeneralCategory.txt", gc.("Cn")),
   format: read.("DerivedGeneralCategory.txt", gc.("Cf")),
+  control: read.("DerivedGeneralCategory.txt", gcs.(["Cc", "Zl", "Zp"])),
   nfc_no: read.("DerivedNormalizationProps.txt", qc.("N")),
   nfc_maybe: read.("DerivedNormalizationProps.txt", qc.("M"))
 ]
@@ -90,7 +93,9 @@ defmodule BeamMCP.Signer.COSE.Unicode do
   # (tools/unicode_tables.sh pins each by sha256); do not edit by hand. The four tables of the
   # N6 text rule (profile v0.1 §2.4) and the canonical combining classes, as ranges sorted by first
   # code point: Cn (unassigned), Cf (format controls), NFC_Quick_Check No and Maybe, and every
-  # code point whose ccc is not 0 with its class. The data is Unicode's, under the Unicode
+  # code point whose ccc is not 0 with its class. One table more is not the text rule's:
+  # `control`, Cc with Zl and Zp, which the statement's issuer may not hold (the issuer's own
+  # grammar, `BeamMCP.Signer.COSE.Text.control?/1`). The data is Unicode's, under the Unicode
   # License v3; the profile pins this version, so the runtime's own Unicode tables are never read.
 
   def version, do: "15.0.0"

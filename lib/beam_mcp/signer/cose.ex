@@ -45,13 +45,17 @@ defmodule BeamMCP.Signer.COSE do
   `BeamMCP.Signer.MLDSA87` reads them (the ToBeSigned is the protected header and the body,
   under 4,096 bytes unless the issuer is long, and `mu: :auto` picks the raw bytes or μ by its
   size), and
-  `:issuer`, the statement's issuer, required: text under N6's text rule (Unicode 15.0.0, no format or bidirectional controls, the NFC quick check YES, at most 65,536 bytes), or `{:bytes, binary}` of at most 65,536 bytes.
+  `:issuer`, the statement's issuer, required: text under N6's text rule (Unicode 15.0.0, no
+  format or bidirectional controls, the NFC quick check YES, at most 65,536 bytes) that holds
+  no control character and no line or paragraph separator (general categories Cc, Zl and Zp;
+  from 1.0.2), or `{:bytes, binary}` of at most 65,536 bytes. Look-alike letters and
+  invisible fillers are not refused: a host prints an issuer quoted and compares it as bytes.
   Nothing else: no environment variable, file, configuration or default.
   """
 
   @behaviour BeamMCP.Signer
 
-  alias BeamMCP.Signer.COSE.{CBOR, Keys}
+  alias BeamMCP.Signer.COSE.{CBOR, Keys, Text}
   alias BeamMCP.Signer.MLDSA87
 
   @single_schema 0xFFFF0003
@@ -129,10 +133,14 @@ defmodule BeamMCP.Signer.COSE do
   defp issuer({:bytes, b} = issuer) when is_binary(b) and byte_size(b) <= 65_536,
     do: {:ok, issuer}
 
+  # The text rule first (it also answers for bytes that are not UTF-8, which `control?/1` is
+  # never handed), then the issuer's own grammar: no control, no line or paragraph separator.
   defp issuer(t) when is_binary(t) do
-    case CBOR.encode(t) do
-      {:ok, _} -> {:ok, t}
-      {:error, _} -> {:error, {:issuer, :invalid}}
+    with {:ok, _} <- CBOR.encode(t),
+         false <- Text.control?(t) do
+      {:ok, t}
+    else
+      _refused -> {:error, {:issuer, :invalid}}
     end
   end
 

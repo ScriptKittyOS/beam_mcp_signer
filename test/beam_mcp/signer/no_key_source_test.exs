@@ -130,6 +130,7 @@ defmodule BeamMCP.Signer.NoKeySourceTest do
              {Keys, :read, 2},
              {Keys, :remote_opts, 2},
              {Keys, :signing_key, 1},
+             {Text, :control?, 1},
              {MLDSA87, :sign, 2},
              {:crypto, :hash, 2},
              {:erlang, :byte_size, 1},
@@ -264,7 +265,8 @@ defmodule BeamMCP.Signer.NoKeySourceTest do
            |> Enum.reject(&(&1 in [CBOR, Text, Enum, :erlang, :maps])) == []
 
     assert {Text, :check, 1} in decode
-    assert {CBOR, :encode, 1} in decode
+    # The canonical check re-encodes what was just decoded, text already put to the rule.
+    assert {CBOR, :encode_decoded, 1} in decode
   end
 
   test "BeamMCP.Signer.COSE.CBOR: pure encoding, no :crypto, no I/O; text judged by the text rule" do

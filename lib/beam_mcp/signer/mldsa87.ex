@@ -101,7 +101,8 @@ defmodule BeamMCP.Signer.MLDSA87 do
     * `:self_check_failed` -- the signature also verifies over different bytes;
     * `:private_key_and_remote` -- both are given: one key, held in one place;
     * `{:remote, :not_a_function}` -- `:remote` is not a one-argument function;
-    * `{:mu, :invalid}` -- `:mu` is not `:auto`, `:always` or `:never`;
+    * `{:mu, :invalid}` -- with `:remote`, `:mu` is not `:auto`, `:always` or `:never` (with
+      `:private_key` the option is not read);
     * `{:remote, {:error, reason}}` -- the function answered `{:error, reason}`. The reason is
       the host's, passed back as it came: this module does not read or clean it, so a host
       whose client errors carry request details or credentials drops them in its function;

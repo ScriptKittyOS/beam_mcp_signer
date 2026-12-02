@@ -5,10 +5,11 @@
 # published against it, by two readers. A lock goes bad by the calendar alone, and ci.yml's
 # audit runs only on a push or a pull request.
 #   - `mix hex.audit`: retired packages and OSV's advisories (the EEF CNA's among them);
-#   - tools/advisory_watch.exs: each locked package's own GitHub repository's published
-#     advisories, held to the locked version, each finding saying whether OSV has it yet. OSV
-#     imports a repository's advisory late: two of Bandit's against 1.13.1 were in its
-#     repository and not in OSV on 2026-11-29.
+#   - tools/advisory_watch.exs: every GitHub repository a locked package links, and GitHub's
+#     advisory database asked by package name and version, each held to the locked version,
+#     each finding saying where it was found and whether OSV has it yet. OSV imports a
+#     repository's advisory late: two of Bandit's against 1.13.1 were in its repository and
+#     not in OSV on 2026-11-29.
 #
 # Not a required check: it runs on a schedule and by hand, never on a push or a pull request.
 # A finding is a failed scheduled run, which GitHub reports to the maintainer.
@@ -43,7 +44,7 @@ jobs:
         env:
           HEX_OFFLINE: "0"
         run: mix hex.audit
-      - name: each dependency's repository advisories
+      - name: each dependency's advisories, at its repositories and in GitHub's database
         id: repos
         continue-on-error: true
         env:

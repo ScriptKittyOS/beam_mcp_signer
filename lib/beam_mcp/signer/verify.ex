@@ -41,7 +41,7 @@ defmodule BeamMCP.Signer.Verify do
   but the arguments: no environment variable, file, configuration or default.
   """
 
-  alias BeamMCP.Signer.COSE.{CBOR, Decode, Keys}
+  alias BeamMCP.Signer.COSE.{CBOR, Decode, Keys, Text}
 
   @schemes [:mldsa87, :ecdsa_p384_sha384]
   @known @schemes ++ [:ed25519]
@@ -251,6 +251,11 @@ defmodule BeamMCP.Signer.Verify do
   Returns `{:ok, %{verdict: :claim, issuer: issuer, typ: typ}}`, `issuer` text or
   `{:bytes, binary}` as it was signed; or `{:error, code}` with the profile's code. A body
   defect is found after the signature verifies: the key signed bytes the profile refuses.
+  A text issuer that holds a control character or a line or paragraph separator (Cc, Zl, Zp)
+  is such a defect, `:text_grammar_mismatch` (from 1.0.2; the signer refuses to write one), so
+  the text handed back is one line. It is still text a key holder chose: print it quoted
+  (`inspect/1`), and compare issuers as bytes, since look-alike letters and invisible fillers
+  are not refused.
   Canonical bytes that are not the ones named are
   `{:error, {:attachment, "2", :foreign_digest_mismatch}}`, the profile's attachment finding
   for body key 2: the statement verified, and it is about other bytes. Also `:no_public_key`, `{:public_key, :not_2592_bytes | :unreadable}`, `:crypto_refused`
@@ -542,8 +547,12 @@ defmodule BeamMCP.Signer.Verify do
   defp field(1, :error), do: {:error, :issuer_missing}
   defp field(2, :error), do: {:error, :field_missing}
 
-  # Text has passed the text rule in the decode; bytes are held to 65,536, as the signer holds them.
-  defp field(1, {:ok, t}) when is_binary(t), do: :ok
+  # Text has passed the text rule in the decode, and is held here to the issuer's grammar (no
+  # control, no line or paragraph separator: the host prints what this returns); bytes are held
+  # to 65,536, as the signer holds them.
+  defp field(1, {:ok, t}) when is_binary(t),
+    do: if(Text.control?(t), do: {:error, :text_grammar_mismatch}, else: :ok)
+
   defp field(1, {:ok, {:bytes, b}}) when byte_size(b) <= 65_536, do: :ok
   defp field(1, {:ok, {:bytes, _b}}), do: {:error, :value_out_of_range}
   defp field(1, {:ok, _other}), do: {:error, :field_type_mismatch}
