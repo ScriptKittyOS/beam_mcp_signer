@@ -7,7 +7,7 @@ defmodule BeamMCP.Signer.Test.UCD do
   # files in test/fixtures/unicode/ by code written here, not by tools/unicode_tables.exs, so a
   # defect in the generator or in the encoder's scan cannot pass as the rule. Every code point's
   # properties are held in two :atomics arrays, filled once: flags (Cn, Cf, NFC_QC No, NFC_QC
-  # Maybe) and the canonical combining class.
+  # Maybe, and Cc, Zl or Zp for the issuer's grammar) and the canonical combining class.
 
   import Bitwise
 
@@ -16,6 +16,7 @@ defmodule BeamMCP.Signer.Test.UCD do
   @cf 2
   @qc_no 4
   @qc_maybe 8
+  @ctl 16
 
   def load do
     flags = :atomics.new(0x110000, signed: false)
@@ -24,6 +25,7 @@ defmodule BeamMCP.Signer.Test.UCD do
     each("DerivedGeneralCategory.txt", fn cp, [cat] ->
       if cat == "Cn", do: :atomics.add(flags, cp + 1, @cn)
       if cat == "Cf", do: :atomics.add(flags, cp + 1, @cf)
+      if cat in ["Cc", "Zl", "Zp"], do: :atomics.add(flags, cp + 1, @ctl)
     end)
 
     each("DerivedNormalizationProps.txt", fn
@@ -61,6 +63,9 @@ defmodule BeamMCP.Signer.Test.UCD do
   def format?(cp), do: (flags(cp) &&& @cf) != 0
   def nfc_no?(cp), do: (flags(cp) &&& @qc_no) != 0
   def nfc_maybe?(cp), do: (flags(cp) &&& @qc_maybe) != 0
+
+  @doc "A control (Cc) or a line or paragraph separator (Zl, Zp): what an issuer may not hold."
+  def control?(cp), do: (flags(cp) &&& @ctl) != 0
 
   @doc "The rule over valid UTF-8 text: `:ok` or the profile's code for the first defect."
   def check(t), do: check(String.to_charlist(t), 0)

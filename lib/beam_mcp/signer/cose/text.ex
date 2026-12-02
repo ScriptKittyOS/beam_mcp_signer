@@ -16,6 +16,16 @@ defmodule BeamMCP.Signer.COSE.Text do
   #
   # then `last` becomes its class. The first code point that meets one gives the reason. No
   # normaliser is called: that is the rule, so the answer cannot move with the runtime's Unicode.
+  #
+  # A byte below 0x80 is a code point that meets none of the five (assigned, not Cf, class 0,
+  # NFC_Quick_Check Yes: the suite holds all 128 to the data files), so it is passed without a
+  # table lookup. Until 1.0.2 every code point cost five binary searches, and a megabyte of
+  # ASCII text headers about a quarter of a second before any signature was checked.
+  #
+  # The rule is a floor: it admits controls and separators, and a field's own grammar keeps out
+  # what the field must not hold. `control?/1` is the statement issuer's: true for text that
+  # holds a control (Cc) or a line or paragraph separator (Zl, Zp), which let a signed issuer
+  # forge a line in a log or drive a terminal when a host prints it.
 
   import Bitwise
 
@@ -39,6 +49,7 @@ defmodule BeamMCP.Signer.COSE.Text do
   end
 
   defp scan(<<>>, _last), do: :ok
+  defp scan(<<byte, rest::binary>>, _last) when byte < 0x80, do: scan(rest, 0)
 
   defp scan(<<cp::utf8, rest::binary>>, last) do
     ccc = ccc(cp)
@@ -52,6 +63,14 @@ defmodule BeamMCP.Signer.COSE.Text do
       true -> scan(rest, ccc)
     end
   end
+
+  @doc false
+  @spec control?(String.t()) :: boolean()
+  def control?(<<>>), do: false
+  def control?(<<byte, rest::binary>>) when byte in 0x20..0x7E, do: control?(rest)
+  def control?(<<cp::utf8, rest::binary>>), do: in?(Unicode.control(), cp) or control?(rest)
+  # Bytes that are not UTF-8 are no issuer either; both callers have refused them before this.
+  def control?(_not_utf8), do: true
 
   # Binary search over a tuple of {lo, hi} ranges sorted by lo.
   defp in?(ranges, cp), do: find(ranges, cp, 0, tuple_size(ranges) - 1) != nil

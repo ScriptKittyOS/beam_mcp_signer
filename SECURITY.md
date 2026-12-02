@@ -67,8 +67,10 @@ The security requirements a host can rely on, each held by a test in `test/`:
   signature secure if that randomness fails. The package generates no key and no nonce.
 
 What it does **not** do: store, load, rotate or protect the key between calls (the host's
-decision, `docs/assurance-case.md` says why), verify others' signatures (the ML-DSA-87 module
-checks only its own, before returning it), or decide what a signature authorizes.
+decision, `docs/assurance-case.md` says why), or decide what a signature authorizes. It does
+check signatures others made: `BeamMCP.Signer.Verify` holds raw signatures to a policy that
+names every scheme that must verify, and the two carriers to the bytes they name. Whose key to
+trust, and what a verified issuer may claim, stay the host's.
 
 ## Severity, in this package's terms
 

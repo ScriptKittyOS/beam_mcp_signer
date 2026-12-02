@@ -37,40 +37,53 @@ defmodule BeamMCP.Signer.COSE.CBOR do
 
   @spec encode(term()) :: {:ok, binary()} | {:error, reason()}
   def encode(value) do
-    {:ok, value |> enc() |> IO.iodata_to_binary()}
+    {:ok, value |> enc(:check) |> IO.iodata_to_binary()}
   catch
     {:refused, reason} -> {:error, reason}
   end
 
-  defp enc(n) when is_integer(n) and n >= 0 and n < 1 <<< 64, do: head(0, n)
-  defp enc(n) when is_integer(n) and n < 0 and n >= -(1 <<< 63), do: head(1, -1 - n)
-  defp enc(n) when is_integer(n), do: refuse(:int_out_of_range)
-  defp enc(f) when is_float(f), do: refuse(:float_forbidden)
-  defp enc(false), do: <<0xF4>>
-  defp enc(true), do: <<0xF5>>
-  defp enc(nil), do: <<0xF6>>
-  defp enc({:bytes, b}) when is_binary(b), do: [head(2, byte_size(b)), b]
-  defp enc(t) when is_binary(t), do: [head(3, byte_size(t)), text(t)]
-  defp enc(l) when is_list(l), do: items(l, [], 0)
+  # For `BeamMCP.Signer.COSE.Decode` alone: the bytes of a value it has just decoded, to compare
+  # with its input. Every text string in such a value passed the text rule in the decode, so it
+  # is not put to the rule a second time (until 1.0.2 it was: a megabyte of text headers was
+  # scanned twice before any signature was checked). Any other caller uses `encode/1`.
+  @doc false
+  @spec encode_decoded(value()) :: {:ok, binary()} | {:error, reason()}
+  def encode_decoded(value) do
+    {:ok, value |> enc(:checked) |> IO.iodata_to_binary()}
+  catch
+    {:refused, reason} -> {:error, reason}
+  end
 
-  defp enc(m) when is_map(m) do
+  defp enc(n, _text) when is_integer(n) and n >= 0 and n < 1 <<< 64, do: head(0, n)
+  defp enc(n, _text) when is_integer(n) and n < 0 and n >= -(1 <<< 63), do: head(1, -1 - n)
+  defp enc(n, _text) when is_integer(n), do: refuse(:int_out_of_range)
+  defp enc(f, _text) when is_float(f), do: refuse(:float_forbidden)
+  defp enc(false, _text), do: <<0xF4>>
+  defp enc(true, _text), do: <<0xF5>>
+  defp enc(nil, _text), do: <<0xF6>>
+  defp enc({:bytes, b}, _text) when is_binary(b), do: [head(2, byte_size(b)), b]
+  defp enc(t, :checked) when is_binary(t), do: [head(3, byte_size(t)), t]
+  defp enc(t, :check) when is_binary(t), do: [head(3, byte_size(t)), text(t)]
+  defp enc(l, text) when is_list(l), do: items(l, [], 0, text)
+
+  defp enc(m, text) when is_map(m) do
     pairs =
       m
       |> Enum.map(fn {k, v} -> {IO.iodata_to_binary(key(k)), v} end)
       |> Enum.sort_by(fn {k, _v} -> k end)
 
-    [head(5, map_size(m)) | Enum.map(pairs, fn {k, v} -> [k, enc(v)] end)]
+    [head(5, map_size(m)) | Enum.map(pairs, fn {k, v} -> [k, enc(v, text)] end)]
   end
 
-  defp enc(_other), do: refuse(:not_encodable)
+  defp enc(_other, _text), do: refuse(:not_encodable)
 
   defp key(k) when is_integer(k) and k >= 0 and k < 1 <<< 32, do: head(0, k)
   defp key(_k), do: refuse(:key_not_uint)
 
   # An improper list has no length to write: refused, never raised on.
-  defp items([], acc, n), do: [head(4, n) | Enum.reverse(acc)]
-  defp items([x | rest], acc, n), do: items(rest, [enc(x) | acc], n + 1)
-  defp items(_improper_tail, _acc, _n), do: refuse(:not_encodable)
+  defp items([], acc, n, _text), do: [head(4, n) | Enum.reverse(acc)]
+  defp items([x | rest], acc, n, text), do: items(rest, [enc(x, text) | acc], n + 1, text)
+  defp items(_improper_tail, _acc, _n, _text), do: refuse(:not_encodable)
 
   defp text(t) do
     case Text.check(t) do
