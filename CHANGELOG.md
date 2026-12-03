@@ -7,6 +7,8 @@ SPDX-License-Identifier: Apache-2.0
 
 ## [Unreleased]
 
+## [1.0.2] - 2026-12-03
+
 ### Fixed
 
 - **A signed issuer could hold a line feed, an escape sequence or a NUL, and the verifier
