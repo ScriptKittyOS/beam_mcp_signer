@@ -119,7 +119,7 @@ in the COSE protected header, inside the signed bytes.
 ```
 
 The keys are `BeamMCP.Signer.MLDSA87`'s, read the same way, and that module makes and checks
-the signature. `:issuer` is required: text under N6's text rule (Unicode 15.0.0, no format or bidirectional controls, the NFC quick check YES, at most 65,536 bytes) that also holds no control character and no line or paragraph separator (general categories Cc, Zl and Zp: a line feed, an escape, a NUL, U+2028), or `{:bytes, binary}` of at most 65,536 bytes. The verifier refuses the same, so a verified issuer is one line and drives no terminal. It can still look like another issuer: look-alike letters and invisible fillers are not refused, so print it quoted (`inspect/1`) and compare it as bytes.
+the signature. `:issuer` is required: text under N6's text rule (Unicode 15.0.0, no format or bidirectional controls, the NFC quick check YES, at most 65,536 bytes) that also holds no control character and no line or paragraph separator (general categories Cc, Zl and Zp: a line feed, an escape, a NUL, U+2028), or `{:bytes, binary}` of at most 65,536 bytes. The verifier refuses the same, so a verified text issuer is one line and drives no terminal. It can still look like another issuer: look-alike letters and invisible fillers are not refused, so print it quoted (`inspect/1`) and compare it as bytes. A byte-string issuer has no grammar: it comes back tagged `{:bytes, binary}`, it may hold a line feed or an escape, and it is printed as hex (`Base.encode16/1`), never as the text it may spell.
 
 What comes back is one binary, deterministic CBOR, in the form Script Kitty's systems share for
 everything they sign (the N6 profile, v0.1, a draft; provisional until its v1):

@@ -46,9 +46,26 @@ fips? =
 
 # The 10 GiB test (cose_hash_envelope_ten_gb_test.exs) runs only when asked for: `--only ten_gb`;
 # the live AWS KMS tests (kms_live_test.exs) likewise, `--only aws_live`.
+# `:gpg` (the page's tag check, run on tags planted under keys made for the test) needs
+# GnuPG and git on the path. Required where ML-DSA-87 is (CI's box leg).
+gpg? = System.find_executable("gpg") != nil and System.find_executable("git") != nil
+
+if System.get_env("MLDSA_REQUIRED") == "1" and not gpg? do
+  raise "MLDSA_REQUIRED=1 and no gpg command is found: refused"
+end
+
+# `:jq` (the page's blocks, run with the tools they call planted) needs jq on the path,
+# as the blocks themselves do. Required on the box leg with the rest.
+jq? = System.find_executable("jq") != nil
+
+if System.get_env("MLDSA_REQUIRED") == "1" and not jq?,
+  do: raise("MLDSA_REQUIRED=1 and no jq command is found: refused")
+
 ExUnit.start(
   exclude:
     [:ten_gb, :aws_live] ++
+      if(gpg?, do: [], else: [:gpg]) ++
+      if(jq?, do: [], else: [:jq]) ++
       if(mldsa87?, do: [:no_mldsa87], else: [:mldsa87]) ++
       if(fips?, do: [:ed25519], else: [:fips])
 )
