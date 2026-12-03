@@ -255,7 +255,9 @@ defmodule BeamMCP.Signer.Verify do
   is such a defect, `:text_grammar_mismatch` (from 1.0.2; the signer refuses to write one), so
   the text handed back is one line. It is still text a key holder chose: print it quoted
   (`inspect/1`), and compare issuers as bytes, since look-alike letters and invisible fillers
-  are not refused.
+  are not refused. None of this holds for a byte-string issuer: `{:bytes, binary}` is any
+  bytes its signer chose, a line feed or an escape among them, and the tag is what says so.
+  Print one as hex (`Base.encode16/1`), never as the text it may spell.
   Canonical bytes that are not the ones named are
   `{:error, {:attachment, "2", :foreign_digest_mismatch}}`, the profile's attachment finding
   for body key 2: the statement verified, and it is about other bytes. Also `:no_public_key`, `{:public_key, :not_2592_bytes | :unreadable}`, `:crypto_refused`

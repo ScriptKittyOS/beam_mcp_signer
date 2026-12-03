@@ -16,21 +16,74 @@ and its fingerprint is:
 ```
 
 ```sh
-v=0.2.1
+v=1.0.1
 f=24FE4F05E3E8EC261462A0C782A67035D6287F15
-export GNUPGHOME="$(mktemp -d)"                                # a keyring of its own, not yours
+export GNUPGHOME="$(mktemp -d)"
 curl -fsSL https://github.com/HackTuah.gpg | gpg --import
 git clone https://github.com/ScriptKittyOS/beam_mcp_signer && cd beam_mcp_signer
-git verify-tag --raw "v${v}" 2>&1 | grep -q "^\[GNUPG:\] VALIDSIG .* ${f}\$" \
-  && echo "v${v}: signed by the key above" || echo "v${v}: NOT VERIFIED"
+release_commit() {
+  s=$(git verify-tag --raw "v$1" 2>&1) \
+    && [ "$(git cat-file tag "refs/tags/v$1" | sed -n 's/^tag //p' | head -1)" = "v$1" ] \
+    && git show "refs/tags/v$1^{commit}:mix.exs" | grep -q '^ *app: :beam_mcp_signer,$' \
+    && [ "$(printf '%s\n' "$s" | grep -c "^\[GNUPG:\] NEWSIG")" = 1 ] \
+    && printf '%s\n' "$s" | grep -q "^\[GNUPG:\] GOODSIG " \
+    && printf '%s\n' "$s" | grep -q "^\[GNUPG:\] VALIDSIG .* ${f:?}\$" \
+    && git rev-parse --verify --quiet "refs/tags/v$1^{commit}"
+}
+c=$(release_commit "$v") && echo "v${v}: signed by the key above" || echo "v${v}: NOT VERIFIED"
 ```
 
-The last command is the check: it passes only when the tag carries a valid signature whose
-primary key has the fingerprint above (the last field of GnuPG's `VALIDSIG` line). The account
-may publish other keys, and your own keyring holds others; `git tag -v` says "Good signature"
-for any key it knows, so it is not the check, and until 1.0.2 this page asked the reader to
-compare the fingerprint by eye. The keyring made here is a temporary directory: `unset
-GNUPGHOME` afterwards.
+`release_commit` is the check, and the last line runs it for `$v`. It prints the commit the
+tag names only when six things hold, and every later block on this page takes the commit
+from it in the same command: no attestation is checked against a tag that did not pass,
+against the tag of another version than the one the block names, or with no commit at all.
+(A first cut of 1.0.2 set `c` with `git rev-parse` on a line of its own. When that failed,
+`gh` was handed an empty `--source-digest`; and a block that set `v` again took the commit
+of a tag nothing had checked.) The blocks below need this function, `f` and the keyring in
+the same shell, in the clone. The six. git's own status: it must have found
+a signed tag and GnuPG must have passed it. The tag object's own `tag` line must be the name
+asked for: a ref named `v1.0.2` can be pointed at the signed tag object of another release,
+and the signature on that object is good. The commit the tag names must be this package's:
+its `mix.exs` must say `app: :beam_mcp_signer`. The same key signs the tags of `beam_mcp`, under
+the same names, and a ref here pointed at that repository's signed `v1.0.2` passed every
+other line (measured before this one was added). There must be exactly one signature (`NEWSIG` is
+printed once for each): with two, the lines below could come one from each. `GOODSIG` is
+GnuPG's word that the signature is good and the key is neither expired nor revoked: for
+those it prints `EXPKEYSIG` or `REVKEYSIG` in its place. `VALIDSIG` carries the fingerprint
+of the primary key (its last field), which must be the one above. `VALIDSIG` alone is not the
+check: GnuPG prints that line beside `EXPKEYSIG` and `REVKEYSIG` too, so a tag signed by this
+key after it had been revoked would pass a check that read only it (measured, GnuPG 2.4.4).
+Until 1.0.2 the check was the last two lines alone, and both ways past them were measured:
+the ref pointed at another release's tag, and a tag signed by a second key beside this one
+revoked. The suite now runs this block on tags planted for each case. The
+account may publish other keys, and your own keyring holds others; `git tag -v` says "Good
+signature" for any key it knows, so it is not the check, and until 1.0.2 this page asked the
+reader to compare the fingerprint by eye. The keyring made here is a temporary directory:
+`unset GNUPGHOME` when you have finished with this page, and not before: the blocks below
+read the key from it. (No block here carries a `#` comment: zsh allows comments in a shell that is typed into
+only when its `INTERACTIVE_COMMENTS` option is set. The test suite runs the tag check under bash and
+under sh on tags made for the test, with git and GnuPG as they are installed, and the blocks
+that take a commit from it and check an attestation, under bash and under sh, with `gh`,
+`curl`, `elixir` and the tag check planted. It runs none of them under zsh, and it does
+not run the OpenSSL commands or the `statement` line further down.)
+
+With the tag checked, hold the attestation to the commit that tag names. `--source-ref` holds
+a name, and a name can be moved; the commit is what the signed tag object fixes:
+
+```sh
+curl -fsSLO "https://repo.hex.pm/tarballs/beam_mcp_signer-${v}.tar"
+c=$(release_commit "$v") && gh attestation verify "beam_mcp_signer-${v}.tar" --repo ScriptKittyOS/beam_mcp_signer \
+  --signer-workflow ScriptKittyOS/beam_mcp_signer/.github/workflows/provenance.yml \
+  --source-ref "refs/tags/v${v}" --source-digest "$c"
+```
+
+`--source-digest` needs GitHub CLI 2.68 or newer. The release workflow gives it on every
+check it makes of its own attestations, from 1.0.2's tag on, and so does every check below
+on this page: the release signature's and the SBOM's are held to `$c` as this one is (a first
+cut of 1.0.2 gave it on this command alone, and an attestation made by a run on the same
+ref name at another commit passed the others). A release this page says was
+attested by a manual run on a branch has no attestation from its tag's commit: for those it
+is the ref named for them, and no `--source-digest`.
 
 The private key is held on the maintainer's own machine, not on GitHub or hex.pm. If it is
 ever replaced, this page and the CHANGELOG say so in the same commit, with the new
@@ -42,10 +95,10 @@ hex.pm serves the package over HTTPS, and `mix` checks each download against the
 `mix.lock`. To rebuild the tarball from a tag and compare:
 
 ```sh
-tools/release_tarball.sh "v${v}" "beam_mcp_signer-${v}.tar"   # prints the tarball's sha256
+tools/release_tarball.sh "v${v}" "beam_mcp_signer-${v}.tar"
 ```
 
-The script builds from `git archive` of the tag (tracked files only, every file mode 644) so
+It prints the tarball's sha256. The script builds from `git archive` of the tag (tracked files only, every file mode 644) so
 two machines produce the same bytes. A release published with the script (`--publish`) has
 the checksum hex.pm shows; `0.1.0` and `0.1.1` were built from a working tree before the
 script existed, and are verified by their signed tags only.
@@ -61,24 +114,37 @@ so each Hex version gives its own checksum for one tree. The script builds only 
 | from `1.0.0` | Hex 2.7.0 |
 
 ```sh
-mix local.hex 2.5.1 --force    # from inside the clone: a version manager keeps one Hex per Elixir
+mix local.hex 2.5.1 --force
 RELEASE_HEX=2.5.1 tools/release_tarball.sh v0.5.0 rebuilt-0.5.0.tar
 ```
+
+Run `mix local.hex` from inside the clone: a version manager keeps one Hex for each Elixir.
 
 ## Build provenance
 
 From `0.2.1` each release's tarball carries a SLSA build-provenance attestation, made by
 `.github/workflows/provenance.yml`: CI builds the tarball from the tag with the same script,
 attests its digest (Sigstore-signed, in GitHub's attestation store), and checks that the
-bytes hex.pm serves are the bytes it attested. `0.2.1` was attested after its release, by a
-manual run of the workflow on its tag; later releases are attested by the tag's own run.
+bytes hex.pm serves are the bytes it attested.
 
 ```sh
-v=0.2.1
+v=1.0.1
 curl -fsSLO "https://repo.hex.pm/tarballs/beam_mcp_signer-${v}.tar"
-gh attestation verify "beam_mcp_signer-${v}.tar" --repo ScriptKittyOS/beam_mcp_signer \
-  --signer-workflow ScriptKittyOS/beam_mcp_signer/.github/workflows/provenance.yml
+c=$(release_commit "$v") && gh attestation verify "beam_mcp_signer-${v}.tar" --repo ScriptKittyOS/beam_mcp_signer \
+  --signer-workflow ScriptKittyOS/beam_mcp_signer/.github/workflows/provenance.yml \
+  --source-ref "refs/tags/v${v}" --source-digest "$c"
 ```
+
+`--signer-workflow` holds the attestation to this repository's provenance workflow,
+`--source-ref` to the run on the release's own tag, and `--source-digest` to the commit the
+signed tag names. The first names a file and no ref: the
+workflow can be started by hand on any branch, and a run on a branch whose copy of the file
+had been changed would attest whatever that copy built, under the same name. Until 1.0.2 this
+page gave the command without it. Every release from `0.4.0` has an attestation made by its
+tag's run (read back from GitHub's store on 2026-12-02). `0.2.1` and `0.3.0` were attested
+after their release, by a manual run on `main` that built the tag's tree, so for those two
+the ref is `refs/heads/main` and there is no `--source-digest`; `0.4.0` and `0.5.0` also carry some made by manual runs on
+branches, which the command above does not accept.
 
 `gh attestation` needs GitHub CLI 2.49 or newer.
 
@@ -125,22 +191,89 @@ an OTP whose `:crypto` links OpenSSL 3.5 or later, OTP 28.1 and up):
 
 ```sh
 v=1.0.0
+w=1.0.2
 t=https://github.com/ScriptKittyOS/beam_mcp/blob/main/docs/provenance.md#the-release-signature
 curl -fsSLO "https://repo.hex.pm/tarballs/beam_mcp_signer-${v}.tar"
 d=$(sha256sum "beam_mcp_signer-${v}.tar" | cut -d' ' -f1)
-gh api "repos/ScriptKittyOS/beam_mcp_signer/attestations/sha256:${d}" --jq '.attestations[].bundle | tojson' \
+gh api "repos/ScriptKittyOS/beam_mcp_signer/attestations/sha256:${d}?per_page=100" --jq '.attestations[].bundle | tojson' \
   | jq -c --arg t "$t" 'select(.dsseEnvelope.payload | @base64d | fromjson | .predicateType == $t)' \
   > signature.bundle.jsonl
-gh attestation verify "beam_mcp_signer-${v}.tar" --repo ScriptKittyOS/beam_mcp_signer --bundle signature.bundle.jsonl \
-  --predicate-type "$t" --signer-workflow ScriptKittyOS/beam_mcp_signer/.github/workflows/provenance.yml
-head -1 signature.bundle.jsonl | jq -r '.dsseEnvelope.payload' | base64 -d | jq '.predicate' > signature.json
-elixir tools/release_signature.exs verify "beam_mcp_signer-${v}.tar" signature.json \
-  --package beam_mcp_signer --version "${v}"
+signatures_checked() {
+  i=0
+  tool=$(mktemp -d "$HOME/.release-check.XXXXXX") \
+    && git archive "$k" tools/release_signature.exs tools/release_signature.lock release-keys | tar -x -C "$tool" \
+    && [ -f "$tool/tools/release_signature.exs" ] || return 1
+  while IFS= read -r bundle; do
+    i=$((i + 1))
+    printf '%s' "$bundle" | jq -r '.dsseEnvelope.payload' | base64 -d > "signature-${i}.statement.json"
+    (cd "$tool" && elixir tools/release_signature.exs verify "$OLDPWD/beam_mcp_signer-${v}.tar" \
+      "$OLDPWD/signature-${i}.statement.json" --package beam_mcp_signer --version "${v}" --attested) < /dev/null || return 1
+  done < signature.bundle.jsonl
+  [ "$i" -gt 0 ]
+}
+c=$(release_commit "$v") && k=$(release_commit "$w") \
+  && gh attestation verify "beam_mcp_signer-${v}.tar" --repo ScriptKittyOS/beam_mcp_signer --bundle signature.bundle.jsonl \
+       --predicate-type "$t" --signer-workflow ScriptKittyOS/beam_mcp_signer/.github/workflows/provenance.yml \
+       --source-ref "refs/tags/v${v}" --source-digest "$c" \
+  && signatures_checked \
+  && echo "v${v}: ${i} release signature document(s) verified" || echo "v${v}: NOT VERIFIED"
 ```
 
+Every document of that type attested to the tarball is checked, and each must print
+`verified:`. The last line is the verdict, and it is `NOT VERIFIED` when the tag does not
+pass, when the attestation check fails, when the tool refuses any one document, and when
+there is no document to check. (A first cut left the loop with `break`, whose status is 0,
+and asked for the first 30 attestations where the workflow asks for 100.)
+
+The tool that does the checking, its lock and the keys in `release-keys/` are taken out of
+the commit `$k`, into a directory made for it under your home directory, and run with that
+directory as the current one. `$k` is the commit of the
+release `$w`, and it comes from `release_commit` as `$c` does: a tag that names the version,
+signed by the key above. What is checked out is not run, and it is not where the tool runs
+either: Erlang looks for code in the current directory before its own libraries, and run
+from the clone, the extracted tool loaded and ran a `crypto.beam` or a `json.beam` that lay
+at the clone's root, before it had checked anything (a last review; measured, each of the
+two, and neither when the tool runs from its own directory). So the block steps into the
+tool's directory for each run and hands it the tarball and the document by their full
+paths. The directory is under your home directory and not under the temporary directory
+that the machine's accounts share: a version manager such as asdf chooses the `elixir` it
+runs from a `.tool-versions` file in the current directory or in any directory above it,
+and with the tool's directory made under `/tmp`, a `.tool-versions` that another account
+had written into `/tmp` chose the `elixir` that printed the verdict (a last review;
+measured with asdf). That rests on your home directory being yours alone, which the block
+does not check: where `$HOME` lies inside a directory that other accounts can write to (a
+home under `/tmp` in a container, say), such a file is above the tool's directory again
+(measured). The `elixir` a version manager runs there is the one your home directory
+sets, not the one this repository's `.tool-versions` names; with none set, asdf runs
+nothing and the verdict is `NOT VERIFIED` (measured, asdf 0.18.0). Every run of the block
+that gets as far as the tool makes a new directory, whatever its verdict: when you have
+finished with this page, remove them all with `rm -r "$HOME"/.release-check.*`. A clone can be on any branch, or
+be a fork that carries this project's signed tags, and until 1.0.2 this block ran
+`tools/release_signature.exs` and read `release-keys/` as the working tree had them: the tag
+check and the attestation check passed on the genuine release, and then a script nobody had
+checked printed the verdict (a review ran it so). `$w` is `1.0.2` or later because the tool
+takes `--attested` from that release on (`--package` and `--version` it took before, as
+options; from that release it requires them); it checks the
+signatures of every release, the earlier ones included. `--attested` hands the tool the statement the attestation carries, as it was
+signed, and the tool takes the signature document out of it. Until 1.0.2 this page took the
+first bundle of the file, whichever `gh attestation verify` had passed, and had `jq
+'.predicate'` take the document out: jq keeps the last of two equal keys and says nothing,
+so the tool, which refuses a document that repeats a key, was handed one that no longer did.
+
+That care is taken for the tool and the keys of this block, and for nothing else on this
+page. The rebuild further up runs `tools/release_tarball.sh` as it is checked out, and then
+the build code of the tag; and every block writes its files, under fixed names, into the
+directory it is run in, through any link that lies there under one of those names (a last
+review; measured, both). So run this page in a fresh clone made from the URL above, and
+not in a fork or in a tree that anyone else has written to.
+
 `gh attestation verify` checks who attested the document: this repository's provenance workflow,
-through Sigstore. `tools/release_signature.exs verify` checks the signatures under the project's
-own keys, independent of GitHub and Sigstore. That second check is the one this section exists for.
+on the release's tag at the commit the signed tag names, through Sigstore. `0.5.0` was signed
+after its release, by a manual run on `main`, so for that one version the ref is
+`refs/heads/main` and there is no `--source-digest`. `tools/release_signature.exs
+verify` checks the signatures under the project's own keys, independent of GitHub and Sigstore.
+That second check is the one this section exists for, and it does not depend on which run
+attested the document.
 
 `verify` holds the document's statement to the tarball's own two digests and checks the
 signatures before it reads anything inside the tarball; then the tarball's metadata must name
@@ -158,17 +291,21 @@ signature they rely on. The tool is this package's `0.5.0` from hex.pm, installe
 implementation can do the same check. For example, OpenSSL 3.5 checks the ML-DSA-87 signature:
 
 ```sh
-jq -j .statement signature.json > statement.txt
-jq -r .signatures.mldsa87.signature signature.json | base64 -d > mldsa87.sig
-openssl pkeyutl -verify -pubin -inkey release-keys/mldsa87-0b9dc2c7615418b6.pem \
+jq -j .predicate.statement signature-1.statement.json > statement.txt
+jq -r .predicate.signatures.mldsa87.signature signature-1.statement.json | base64 -d > mldsa87.sig
+openssl pkeyutl -verify -pubin -inkey "${tool:?}/release-keys/mldsa87-0b9dc2c7615418b6.pem" \
   -rawin -in statement.txt -sigfile mldsa87.sig
 ```
+
+`$tool` is the directory the block above filled from the checked commit, so the key is that
+commit's and not the working tree's; its SHA-256 is in the table above for a reader who
+would rather compare it by hand.
 
 That checks the signature over `statement.txt`, and says nothing yet about the tarball. Hold
 the two together before relying on it:
 
 ```sh
-elixir tools/release_signature.exs statement "beam_mcp_signer-${v}.tar" --against statement.txt
+(cd "${tool:?}" && elixir tools/release_signature.exs statement "$OLDPWD/beam_mcp_signer-${v}.tar" --against "$OLDPWD/statement.txt")
 ```
 
 It exits 0 only when `statement.txt` names the tarball's SHA-256 and SHA-512 and the tarball's
@@ -184,24 +321,44 @@ so its releases still verify. That holds for a key retired in good order. `verif
 key in `release-keys/` that a document names, so a key believed compromised does not stay: its
 file is deleted in a commit that says why, the releases it signed that are still supported
 are signed again under the new key, and a security advisory names the commit. A checkout from
-before that commit still accepts the old key, which is why the advisory names it.
+before that commit still accepts the old key, which is why the advisory names it. So does a
+copy of this page from before it: the block above reads the keys of the release it names as
+`w`, not the newest ones. `w` on this page is the release the page ships with or a later one
+(a test holds it there), so the page of the first release after the deletion no longer reads
+the deleted key; read the page of the newest release.
 
 ## Software bill of materials
 
 From `0.5.0` each release's tarball also carries a CycloneDX 1.6 SBOM of its runtime
 dependencies, attested over the same digest by the same workflow (`tools/sbom.sh`, the EEF's
-`mix_sbom` pinned by version and sha256, run on the tag's tree outside `mix.exs`). Verify it and
-fetch it:
+`mix_sbom` pinned by version and sha256, run on the tag's tree outside `mix.exs`). Fetch it,
+verify the one bundle that will be read, and take the document out of that bundle:
 
 ```sh
-v=0.5.0
+v=1.0.1
 curl -fsSLO "https://repo.hex.pm/tarballs/beam_mcp_signer-${v}.tar"
-gh attestation verify "beam_mcp_signer-${v}.tar" --repo ScriptKittyOS/beam_mcp_signer \
-  --signer-workflow ScriptKittyOS/beam_mcp_signer/.github/workflows/provenance.yml \
-  --predicate-type https://cyclonedx.org/bom
-gh attestation download "beam_mcp_signer-${v}.tar" --repo ScriptKittyOS/beam_mcp_signer \
-  --predicate-type https://cyclonedx.org/bom
+c=$(release_commit "$v") \
+  && gh attestation download "beam_mcp_signer-${v}.tar" --repo ScriptKittyOS/beam_mcp_signer \
+       --predicate-type https://cyclonedx.org/bom \
+  && head -1 sha256:*.jsonl > sbom.bundle.jsonl \
+  && gh attestation verify "beam_mcp_signer-${v}.tar" --repo ScriptKittyOS/beam_mcp_signer --bundle sbom.bundle.jsonl \
+       --signer-workflow ScriptKittyOS/beam_mcp_signer/.github/workflows/provenance.yml \
+       --source-ref "refs/tags/v${v}" --source-digest "$c" --predicate-type https://cyclonedx.org/bom \
+  && jq -r '.dsseEnvelope.payload' sbom.bundle.jsonl | base64 -d | jq '.predicate' > "beam_mcp_signer-${v}.cdx.json" \
+  && echo "v${v}: the SBOM is in beam_mcp_signer-${v}.cdx.json" || echo "v${v}: NOT VERIFIED, no SBOM to read"
 ```
+
+The block is one chain, and a step that fails ends it: the document is written out only
+from a bundle that verified, at the commit of a tag that passed. (A first cut ran the lines
+one after another, and wrote the document out whether or not the check before it had
+passed.) `gh attestation download` writes `sha256:<digest>.jsonl`: start in a directory that
+holds no other file of that kind. The download is every SBOM attestation stored for the
+digest, so the one that is read is verified by itself first (if the first line does not
+verify, take the next). Until 1.0.2 this
+page verified that some attestation passed and then downloaded all of them: `0.4.0` and
+`0.5.0` carry attestations made by manual runs on branches, and a reader who opened the
+downloaded file could read a document no check had covered. The release workflow runs the
+download, the check of each bundle and the extraction on every tag.
 
 The document is not byte-reproducible (CycloneDX gives each one a fresh serial number and a
 timestamp); the attestation over the tarball's digest is what binds it.

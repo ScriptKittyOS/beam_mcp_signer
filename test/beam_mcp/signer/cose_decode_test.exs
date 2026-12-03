@@ -142,6 +142,46 @@ defmodule BeamMCP.Signer.COSE.DecodeTest do
     end
   end
 
+  describe "what a decode costs" do
+    # The text rule is the costly step of a decode (five table lookups for each code point
+    # that is not ASCII), and it runs before any signature is checked. Until 1.0.2 a decode
+    # ran it twice: reading, and again in the round trip that checks the encoding is the
+    # canonical one. Nothing held it to once, so a return to twice would have passed the suite
+    # (a review of the 1.0.2 candidate). Every call of the rule in one decode is traced here.
+    test "each text string is put to the text rule once" do
+      texts = for i <- 1..15, do: String.duplicate("\u00E9", 100 + i)
+      {:ok, bytes} = CBOR.encode(texts)
+      rule = {BeamMCP.Signer.COSE.Text, :check, 1}
+      parent = self()
+
+      pid =
+        spawn(fn ->
+          receive do
+            :go -> send(parent, {:decoded, Decode.decode(bytes)})
+          end
+        end)
+
+      :erlang.trace_pattern(rule, true, [:local])
+      :erlang.trace(pid, true, [:call])
+      send(pid, :go)
+      assert_receive {:decoded, {:ok, ^texts}}, 5_000
+      ref = :erlang.trace_delivered(pid)
+      assert_receive {:trace_delivered, ^pid, ^ref}, 5_000
+      :erlang.trace_pattern(rule, false, [:local])
+
+      checked = calls(pid, [])
+      assert Enum.sort(checked) == Enum.sort(texts), "#{length(checked)} calls for 15 strings"
+    end
+
+    defp calls(pid, acc) do
+      receive do
+        {:trace, ^pid, :call, {_module, :check, [text]}} -> calls(pid, [text | acc])
+      after
+        0 -> acc
+      end
+    end
+  end
+
   describe "agreement with the encoder and with the separate decoder" do
     test "everything the encoder writes decodes to the same value, under both decoders" do
       :rand.seed(:exsss, {71, 5, 0})

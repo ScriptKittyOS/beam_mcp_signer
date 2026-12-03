@@ -26,7 +26,9 @@ SPDX-License-Identifier: Apache-2.0
   already signed with such an issuer no longer verifies. **Not covered:** two issuers that
   look alike. Look-alike letters and invisible fillers (U+034F, U+3164) are not refused; print
   an issuer quoted (`inspect/1`) and compare issuers as bytes. A byte-string issuer is
-  unchanged and comes back tagged as bytes.
+  unchanged and comes back tagged as bytes: `{:bytes, binary}` is any bytes its signer
+  chose, a line feed or an escape among them, and none of the grammar holds for it. Print
+  one as hex, never as the text it may spell; `BeamMCP.Signer.Verify` and the README say so.
 - **A megabyte of text in a carrier cost the verifier a quarter of a second before any
   signature was checked.** The text rule looked every code point up in five tables, and a
   decode ran it twice, once reading and once in the round trip that checks the encoding is
@@ -34,7 +36,9 @@ SPDX-License-Identifier: Apache-2.0
   not put the same strings to the rule again. Measured on a 983 KB carrier of fifteen text
   strings: ASCII 225 ms before, 2 ms now; two-byte characters 116 ms, now 66; three-byte 85,
   now 46; four-byte 65, now 36. The answers are the same: the suite holds the rule to the
-  Unicode data files for every code point and for 20,000 random sequences.
+  Unicode data files for every code point and for 20,000 random sequences. A test counts
+  the calls: a decode puts each text string to the rule once (with the second pass put
+  back, 30 calls for 15 strings).
 - **Pages that no longer matched the code.** `SECURITY.md` said the package does not verify
   others' signatures; `BeamMCP.Signer.Verify` has since `0.5.0`. `docs/architecture.md`
   counted four modules and three primitives; there are seven modules a host can call, and
@@ -81,6 +85,20 @@ a maintainer and a release's reader run from the repository. The same changes ar
   account**, and asked the reader to compare the fingerprint by eye. `git tag -v` says "Good
   signature" for any key in the keyring. The commands now use a keyring of their own and pass
   only when the signature's primary key has the fingerprint the page gives.
+  They also ask GnuPG for its word that the signature is good (`GOODSIG`): the line that
+  carries the fingerprint (`VALIDSIG`) is printed for a key that has expired or been revoked
+  too, and a check that read only it passed both (measured with throwaway keys, GnuPG 2.4.4).
+  Two more ways through, found by hand on the candidate. A ref pointed at another release's
+  signed tag object passed, because the object's own `tag` line was never read. And a tag
+  carrying two signatures passed with `GOODSIG` from one key and `VALIDSIG` from the named
+  key, revoked. The check now asks five things: git's own status, that the tag object names
+  the release asked for, that it carries one signature, that the signature is good, and
+  that the named key made it. A test runs the page's block as written on tags planted for each
+  case.
+  A sixth, from a second review of the candidate: the tagged commit's `mix.exs` must name
+  this package. The same key signs `beam_mcp`'s tags, under the same names, and a ref in a
+  clone of this repository pointed at that repository's signed tag of the version asked
+  for passed all five (measured). The test plants that tag too.
 - **``docs/verifying-releases.md`` said a key that signed a release stays in `release-keys/`**, with no rule for a
   key that is compromised. It now says such a key's file is deleted, and why that matters:
   `verify` accepts any key in the directory that a document names.
@@ -96,6 +114,55 @@ a maintainer and a release's reader run from the repository. The same changes ar
   the repositories. Not in their place: on 2026-12-02 the global database held 7 advisories
   for `bandit`, the newest from May, and Bandit's repository published 28. Advisory text is
   printed quoted, as it goes into a CI log.
+  Three readings are stricter still. An `erlang` or `hex` entry whose name is missing, empty
+  or not spelled as a package is spelled is held, not dropped as another package. A range is
+  read only as one version or one interval: a comma typed for "or" (`1.3.0, 1.3.1`, or two
+  ranges) and a hyphen range parsed into a requirement no version satisfies and read as
+  clean, and are `NOT MEASURED` now. And a `200` from OSV that is not the answer it documents
+  is a failed reading (exit 2), not a crash (exit 1).
+  Four more, from a second reading. A name is compared without case or separators:
+  `ThousandIsland` for `thousand_island` was taken for another package and dropped. A
+  version with a part left off is padded only where padding does not move the bound (`<`
+  and `>=`): `<= 1.14` was read as `<= 1.14.0`, so 1.14.1 read clean, and is `NOT MEASURED`
+  now. A pre-release that begins with a digit, which is what a hyphen range with an odd
+  upper bound parses to, is `NOT MEASURED`. And an answer from GitHub in a shape the script
+  does not know is a failed reading (exit 2), where it raised (exit 1).
+  Three more, from a third. An `erlang` or `hex` entry that named a module
+  (`Bandit.HTTP2`) was taken for another package, because a dot was let into a package's
+  name: Hex has none, and the entry is held. A range whose bound is a pre-release with a
+  hyphen in it (`1.0.0-rc.1-1.0.0-rc.5`, `1.0.0-rc1-1.4.0`) was split at the wrong hyphen
+  and read as clean; a pre-release part that begins with a digit anywhere in the bound is
+  `NOT MEASURED` now. And a `200` from the registry that is not a package's entry (a list,
+  a string, an entry with no links) was read as "no repository", so only the global
+  database was asked: it is a failed reading. The self-test plants each. A fourth pass
+  found the first two half held: a module written with no dot (`Bandit-HTTP2`,
+  `bandit_http2`) was still taken for another package, and so was a range whose second
+  bound begins with a capital `V`. An entry's name is now another package's only when the
+  registry knows a package of that name (hyphens read as underscores), so every other
+  spelling is held to this one, and the bound's `v` is read in either case. A registry
+  reading that failed was also printed as "unwatched ... links to no GitHub repository"
+  beside its `NOT MEASURED` line; it is no longer. A last pass found three more in what
+  that added. Whether the registry knows a name is something anyone can change by
+  registering it, so an entry could be dropped by registering its spelling: a name is
+  another package's now only when the registry has had that package since before the
+  advisory was published, and when either time cannot be read the entry is held (a name
+  someone registered before the advisory still reads as another package: not closed).
+  Each name was a request with no count on them: a run asks the registry about 64 names
+  in advisories, says so when it stops, and holds the entries it did not ask about. And
+  `1.0.0-rc.1-rc.5`, "rc.1 to rc.5" with the second bound cut short, parsed as one
+  version: a second hyphen after the numbers is unreadable. The self-test's registry is
+  now its planted answers, read by the code that reads them in a run, and the self-test
+  makes no request. A review of those found two more. A name typed in parts was judged by
+  its last part alone, so `bandit/http2` in bandit's own repository was dropped as the
+  package `http2`, which the registry has had for years: a name is this package's now
+  when any part of it is. And a version with a hyphen and no operator before it
+  (`1.0.0-latest`, for "1.0.0 and everything after") parsed as one pre-release, so a
+  locked 1.2.0 read clean: with no operator a hyphen is unreadable, and one pre-release
+  is written `= 1.0.0-rc.1`, as GitHub writes it. A review of that found the same
+  reading without a hyphen: `1.0.0..` (dots typed for "and up") and `1.0.0+later` each
+  read as 1.0.0 alone. An empty part between dots is not a number, and a `+` in a bound
+  is unreadable. So is a range with nothing on one side of a separator (`1.0.0,`,
+  `, 1.0.0`): the empty clause was dropped and what was left read as the whole range.
 - **`.github/workflows/provenance.yml`, five things a review read in it.** A manual run's `ref`
   was given to `git show`, and what that printed to `mix local.hex`, before any step held the
   ref to a release tag: it is now held to this run's commit or an existing `v` tag first, and
@@ -103,6 +170,72 @@ a maintainer and a release's reader run from the repository. The same changes ar
   scripts by expression; they arrive through `env:`. The attest job's checkout left the job's
   token in `.git/config`; it no longer does. The attest job ran
   on `ubuntu-latest`; it names its image, as the other jobs do.
+  Naming the workflow that attested is not enough, in the file or on the page:
+  `--signer-workflow` names a file at any ref, and the workflow can be started by hand on any
+  branch. Every check now also gives `--source-ref`: the run's own ref in the workflow, and
+  the release's tag in `docs/verifying-releases.md`. Every release from `0.4.0` has an
+  attestation made by the run on its own tag (read back from GitHub's store); `0.2.1` and
+  `0.3.0` were attested on `main`, and `0.5.0`'s release signature by a manual run on `main`,
+  and the page says so beside each. A ref is a name, and a name can be moved: every check
+  also gives `--source-digest`, the run's own commit in the workflow, and on the page the
+  commit the signed tag names, read once the tag check has passed (GitHub CLI 2.68 or
+  newer). The first cut of this gave `--source-digest` on one of the page's commands: the
+  build provenance check and the release signature's named the ref alone, and the page's
+  SBOM section still verified that some attestation passed and then downloaded every one
+  (`0.4.0` and `0.5.0` carry attestations made by manual runs on branches). Every check the
+  page gives now carries the commit, each block sets it from the checked tag, the SBOM is
+  read from the one bundle that was verified by itself, and a test holds all three.
+  A last pass ran the page's
+  blocks with each step made to fail by itself, and four went on past the failure: `c` was
+  set on a line of its own, so a tag that did not pass left `gh` an empty `--source-digest`
+  and a block that named another version took the commit of a tag nothing had checked; the
+  SBOM was written out whether or not its bundle had verified; the release signature loop
+  left with `break`, whose status is 0, and said nothing when there was no document at
+  all; and it asked for the first 30 attestations where the workflow asks for 100. The tag
+  check is now a function, `release_commit`, that prints the commit only when the tag
+  passes; every later block takes the commit from it in the same command; the SBOM block
+  is one chain; and the release signature block ends in a verdict. The release
+  signature block also ran `tools/release_signature.exs`, and read `release-keys/`, as the
+  working tree had them: in a clone on another branch, or a fork that carries the signed
+  tags, the tag and the attestation passed on the genuine release and then an unchecked
+  script printed the verdict (a review ran it so). The block now takes the tool, its lock
+  and the keys out of the commit of a release whose tag passes the same check, into a
+  directory made under the reader's home directory, and runs the tool with that
+  directory as the current one: Erlang
+  looks for code in the current directory before its own libraries, and a cut that ran
+  the extracted tool from the clone loaded and ran a `crypto.beam` or a `json.beam` lying
+  at the clone's root before anything was checked (a review; measured, and neither is
+  loaded when the tool runs from its own directory). A cut in between made that directory
+  under the shared temporary directory, where a `.tool-versions` file another account had
+  written one level up chose the `elixir` that a version manager ran (a last review;
+  measured with asdf); under a home directory that is the reader's alone no other account
+  writes above it, and the block does not check that it is. Each run that reaches the
+  tool makes a new directory, and the page gives the one command that removes them all. The
+  page says what this does not cover: the rebuild runs the script that is checked out,
+  and every block writes fixed file names into the clone, so the page is for a fresh
+  clone of the project's URL. The page names that release as `w`,
+  and a test holds `w` at this package's version or later, so a key deleted from
+  `release-keys/` stops being read by the page of the next release. The suite runs the
+  tag check, and each block that takes a commit from it and checks an attestation, under
+  bash and sh with `gh`, `curl` and `elixir` planted and makes these fail, each by itself: the tag check, the
+  attestation check, the tool's second call, no document at all, the tag check of the
+  release the tool comes from, and a commit that holds no tool. It does not make `curl`,
+  `gh api`, `head` or the SBOM's last `jq` fail, and it does not run the OpenSSL commands
+  or the `statement` line. And the release signature was handed to `tools/release_signature.exs` through
+  `jq '.predicate'`, which keeps the last of two equal keys and says nothing, so the tool
+  that refuses a repeated key never saw one: the tool now reads the attested statement's
+  own bytes (`verify --attested`). The step that checks each release signature ran `elixir`
+  inside a `while read` loop over the list of them; on OTP 27 the VM read the rest of the
+  list and one of three was checked (measured; not on the OTP the workflow pins). It is given
+  `/dev/null`, and the count is held.
+- **`tools/release_signature.exs verify` read a signature document that said a thing twice.**
+  JSON does not say which of two equal keys a reader takes, and the decoder the tool used
+  keeps one silently, so a document could show one statement to another reader and have a
+  different one checked. A document that repeats a key, at any depth, is refused. A
+  `--require` that names no scheme (an unset shell variable gives one) is a usage error,
+  exit 2; `Verify.signatures/3` already refused it, as a failed verification. Only JSON's
+  white space may follow the document: `String.trim/1` decided that, and it takes Unicode
+  spaces a JSON reader refuses.
 
 ## [1.0.1] - 2026-11-30
 
