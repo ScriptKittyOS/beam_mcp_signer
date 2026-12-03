@@ -186,7 +186,9 @@ a maintainer and a release's reader run from the repository. The same changes ar
   SBOM section still verified that some attestation passed and then downloaded every one
   (`0.4.0` and `0.5.0` carry attestations made by manual runs on branches). Every check the
   page gives now carries the commit, each block sets it from the checked tag, the SBOM is
-  read from the one bundle that was verified by itself, and a test holds all three.
+  read from the first bundle that verifies by itself, each tried in turn (a first cut read
+  the first line alone and answered NOT VERIFIED for 0.5.0, whose newest SBOM attestation
+  was made by a manual run on a branch; measured), and a test holds all three.
   A last pass ran the page's
   blocks with each step made to fail by itself, and four went on past the failure: `c` was
   set on a line of its own, so a tag that did not pass left `gh` an empty `--source-digest`

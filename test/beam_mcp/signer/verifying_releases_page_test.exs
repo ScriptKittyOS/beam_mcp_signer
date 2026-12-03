@@ -42,7 +42,13 @@ defmodule BeamMCP.Signer.VerifyingReleasesPageTest do
     [_before, sbom] = String.split(page, "\n## Software bill of materials\n")
     [sbom_block | _] = Regex.run(~r/^```sh\n(?:(?!```)[^\n]*\n)*```$/m, sbom)
     assert sbom_block =~ "gh attestation download"
-    assert sbom_block =~ "head -1 sha256:*.jsonl > sbom.bundle.jsonl"
+    # Each downloaded bundle by itself, in turn; the file left after the loop is the one
+    # that verified (a first cut read the first line alone: 0.5.0 answered NOT VERIFIED).
+    assert sbom_block =~
+             ~s(while IFS= read -r bundle; do printf '%s\\n' "$bundle" > sbom.bundle.jsonl;)
+
+    assert sbom_block =~ ~s(&& break; rm -f sbom.bundle.jsonl; done < "sha256:${d}.jsonl")
+    assert sbom_block =~ "&& [ -f sbom.bundle.jsonl ]"
     assert sbom_block =~ "--bundle sbom.bundle.jsonl"
     assert sbom_block =~ ~s(jq -r '.dsseEnvelope.payload' sbom.bundle.jsonl)
 
@@ -129,6 +135,20 @@ defmodule BeamMCP.Signer.VerifyingReleasesPageTest do
           assert document =~ ~r/\A\{\s*"planted":\s*1\s*\}\s*\z/, note
           assert [checked] = good.checked
           assert checked =~ " --bundle sbom.bundle.jsonl ", note
+
+          # None verifies: each of the three is checked by itself, none is read, none is left.
+          assert length(no_check.checked) == 3, note
+          refute no_check.bundle_left, note
+
+          # The newest bundle is not this tag's (a manual run of the workflow made it, as for
+          # 0.5.0): the next that verifies is the one read. A first cut read the first line
+          # alone and answered NOT VERIFIED for a genuine release (measured).
+          later = run_block(block, type, shell, verify: "first-no")
+          assert later.out =~ "v#{v}: the SBOM is in #{@package}-#{v}.cdx.json", note
+          refute later.out =~ "NOT VERIFIED", note
+          assert [{_, document}] = later.documents, note
+          assert document =~ ~r/\A\{\s*"planted":\s*2\s*\}\s*\z/, note
+          assert length(later.checked) == 2, note
 
         :signature ->
           assert no_tag.out =~ "v#{v}: NOT VERIFIED", note
@@ -346,7 +366,8 @@ defmodule BeamMCP.Signer.VerifyingReleasesPageTest do
   # One block, sourced by `shell` in a directory of its own. `tag: "no"` makes the planted
   # `release_commit` fail, `verify: "no"` makes `gh attestation verify` fail, `tool:` is
   # "second" (the planted `elixir` refuses its second call) and `bundles:` is how many
-  # attestations of the type the planted `gh` hands back. The directory is a clone of three
+  # attestations of the type the planted `gh` hands back; `verify: "first-no"` fails the
+  # check of the first of them alone. The directory is a clone of three
   # commits: one with no tool, one whose tool and key are "checked", and HEAD, whose tool
   # and key are its own; the working tree has an edited tool and one more key. The block's
   # `w` names the release whose tool it runs: `tool_tag: "no"` fails that tag's check, and
@@ -358,23 +379,30 @@ defmodule BeamMCP.Signer.VerifyingReleasesPageTest do
     commit = "0123456789abcdef0123456789abcdef01234567"
     tool_release = tool_release(block)
 
-    bundle = fn predicate_type ->
-      statement = ~s({"predicateType":"#{predicate_type}","predicate":{"planted":1}})
+    # Bundles told apart by their predicate ({"planted": n}), so a check can fail for one.
+    bundle = fn predicate_type, n ->
+      statement = ~s({"predicateType":"#{predicate_type}","predicate":{"planted":#{n}}})
       ~s({"dsseEnvelope":{"payload":"#{Base.encode64(statement)}"}}\n)
     end
 
-    File.write!(Path.join(dir, "bundle"), bundle.(type))
-    File.write!(Path.join(dir, "other"), bundle.("https://example.invalid/another-type"))
+    for n <- 1..5, do: File.write!(Path.join(dir, "bundle-#{n}"), bundle.(type, n))
+    File.write!(Path.join(dir, "other"), bundle.("https://example.invalid/another-type", 1))
     File.write!(Path.join(dir, "block.sh"), block)
 
     stubs = %{
       "gh" => ~S"""
       #!/bin/sh
       echo "gh $*" >> "$LOG"
-      bundles() { n=0; while [ "$n" -lt "$BUNDLES" ]; do n=$((n + 1)); cat "$PLANT/bundle"; done; }
+      bundles() { n=0; while [ "$n" -lt "$BUNDLES" ]; do n=$((n + 1)); cat "$PLANT/bundle-$n"; done; }
+      bundle_arg() { prev=; for a; do [ "$prev" = --bundle ] && echo "$a"; prev=$a; done; }
       case "$1 $2" in
-        "attestation verify") [ "$VERIFY" = ok ] ;;
-        "attestation download") [ "$BUNDLES" -gt 0 ] && bundles > "sha256:planted.jsonl" ;;
+        "attestation verify")
+          case "$VERIFY" in
+            ok) exit 0 ;;
+            first-no) b=$(bundle_arg "$@"); [ -n "$b" ] && ! cmp -s "$b" "$PLANT/bundle-1" ;;
+            *) exit 1 ;;
+          esac ;;
+        "attestation download") [ "$BUNDLES" -gt 0 ] && bundles > "sha256:$(sha256sum "$3" | cut -d' ' -f1).jsonl" ;;
         api\ *) bundles; cat "$PLANT/other" ;;
         *) exit 2 ;;
       esac
@@ -424,6 +452,8 @@ defmodule BeamMCP.Signer.VerifyingReleasesPageTest do
     """
 
     env = [{"COMMIT", commit}, {"TOOL_RELEASE", tool_release} | planted(opts, planted_clone(dir))]
+    # The tarball an earlier block fetched: gh names its download by the tarball's digest.
+    File.write!(Path.join([dir, "work", "#{@package}-9.9.9.tar"]), "planted\n")
     {out, 0} = System.cmd(shell, ["-c", harness, shell, dir], env: env, stderr_to_stdout: true)
     log = dir |> Path.join("log") |> File.read!() |> String.split("\n", trim: true)
 
@@ -435,6 +465,7 @@ defmodule BeamMCP.Signer.VerifyingReleasesPageTest do
       checked: Enum.filter(log, &String.starts_with?(&1, "gh attestation verify ")),
       tool: Enum.filter(log, &String.starts_with?(&1, "elixir ")),
       ran: for("ran " <> what <- log, do: what),
+      bundle_left: File.exists?(Path.join([dir, "work", "sbom.bundle.jsonl"])),
       tool_release: tool_release,
       documents:
         for(
