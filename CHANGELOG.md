@@ -241,6 +241,12 @@ a maintainer and a release's reader run from the repository. The same changes ar
   white space may follow the document: `String.trim/1` decided that, and it takes Unicode
   spaces a JSON reader refuses.
 
+### Changed
+
+- The repository's lock moves to beam_mcp 1.0.2, so the suite and the gate run against the
+  security patch. The requirement is unchanged (`~> 0.12 or ~> 1.0`); a host's own lock
+  decides which beam_mcp it runs.
+
 ## [1.0.1] - 2026-11-30
 
 Fixes from a security pass over `1.0.0` (independent review lanes; each finding reproduced
