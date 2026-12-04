@@ -27,6 +27,8 @@ defmodule BeamMCP.Signer.ReleaseSignatureToolTest do
   # processors those tests time themselves on.
   use ExUnit.Case, async: false
 
+  alias BeamMCP.Signer.TestTmp
+
   @moduletag :mldsa87
   @moduletag timeout: 300_000
 
@@ -50,10 +52,7 @@ defmodule BeamMCP.Signer.ReleaseSignatureToolTest do
     if status != 2, do: flunk("the tool's first run (the install) exited #{status}:\n#{out}")
 
     dir =
-      Path.join(
-        System.tmp_dir!(),
-        "beam_mcp_signer-release-signature-#{System.unique_integer([:positive])}"
-      )
+      TestTmp.dir!("beam_mcp_signer-release-signature")
 
     keys = Path.join(dir, "keys")
     File.mkdir_p!(keys)
