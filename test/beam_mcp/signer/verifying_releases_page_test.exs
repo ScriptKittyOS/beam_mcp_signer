@@ -245,6 +245,37 @@ defmodule BeamMCP.Signer.VerifyingReleasesPageTest do
   # The release tool installs a published signer, never this tree. Its pin, its lock and this
   # page name one version: a bump that moves one and not the others would install a version
   # nobody pinned, or tell the reader the wrong one.
+  # Both pairs: each file named by its key's fingerprint, the page listing it. The standby pair
+  # signs revocation lists and nothing else; `verify` reads only the top of release-keys/.
+  test "release-keys/ and release-keys/standby/ each hold one pair, named and listed by fingerprint" do
+    page = File.read!(@page)
+
+    for dir <- ["release-keys", "release-keys/standby"] do
+      keys =
+        for path <- Path.wildcard(Path.join(dir, "*.pem")) do
+          der =
+            path
+            |> File.read!()
+            |> String.split("\n", trim: true)
+            |> Enum.reject(&String.starts_with?(&1, "-----"))
+            |> Enum.join()
+            |> Base.decode64!()
+
+          fp = :crypto.hash(:sha256, der) |> Base.encode16(case: :lower)
+
+          [_, scheme, prefix] =
+            Regex.run(~r/^([a-z0-9_]+)-([0-9a-f]{16})\.pem$/, Path.basename(path))
+
+          assert String.starts_with?(fp, prefix), "#{path} is not named by its fingerprint #{fp}"
+          assert page =~ fp, "#{@page} does not list #{path}'s fingerprint #{fp}"
+          {scheme, byte_size(der)}
+        end
+
+      # ML-DSA-87's SubjectPublicKeyInfo is 2,614 bytes (RFC 9881), P-384's 120.
+      assert Enum.sort(keys) == [{"ecdsa_p384_sha384", 120}, {"mldsa87", 2614}], dir
+    end
+  end
+
   test "the release tool's pinned signer is the one its lock holds and the page names" do
     script = File.read!("tools/release_signature.exs")
 
