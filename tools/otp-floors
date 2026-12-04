@@ -13,7 +13,8 @@
 # LARGE_TUPLE_EXT), fixed in 27.3.4.15, 28.5.0.4 and 29.0.4; the floors above cover it.
 #
 # A copy of beam_mcp's tools/otp-floors (the same floors as beam_mcp): the two files change together.
+# From 1.1.0 the floor is OTP 28, as core's (mix.exs), so line 27 has no row: a runtime on it
+# is refused here as a line with no patched release recorded. Its last floor was 27.3.4.20.
 # major  floor
-27       27.3.4.20
 28       28.5.0.9
 29       29.1.3

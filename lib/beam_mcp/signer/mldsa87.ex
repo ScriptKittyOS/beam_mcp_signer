@@ -62,7 +62,7 @@ defmodule BeamMCP.Signer.MLDSA87 do
   or another context is caught on its first call.
 
   **Where it runs.** ML-DSA-87 needs an OTP whose `:crypto` is linked to OpenSSL 3.5 or later
-  (OTP 28.1 and later; OTP 27 has none). Elsewhere every call is answered
+  (OTP 28.1 and later; OTP 28.0 has none). Elsewhere every call is answered
   `{:error, :crypto_refused}`, as it is in FIPS mode under a provider that does not approve
   ML-DSA. In FIPS mode under one that does, OpenSSL's configuration must itself set
   `default_properties = fips=yes`; OTP's `fips_mode` alone leaves the signature unavailable.
@@ -200,7 +200,7 @@ defmodule BeamMCP.Signer.MLDSA87 do
 
   # Sign, then verify: under the host's public key over these bytes (a pair), and not over
   # bytes one bit away (a verifier that means it). `:crypto` raises where OpenSSL will not sign
-  # or verify ML-DSA-87 (an OpenSSL before 3.5, OTP 27, a FIPS provider without it), with the
+  # or verify ML-DSA-87 (an OpenSSL before 3.5, OTP 28.0, a FIPS provider without it), with the
   # call's arguments, the seed among them, in the report: answered, the reason dropped unread.
   # A remote signature is held to the same two verifies: the service is trusted for nothing.
   defp sign_checked(canonical_bytes, source, public) do

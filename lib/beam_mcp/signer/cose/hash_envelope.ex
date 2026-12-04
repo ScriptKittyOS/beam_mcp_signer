@@ -265,7 +265,7 @@ defmodule BeamMCP.Signer.COSE.HashEnvelope do
 
   defp media_type?(t), do: String.valid?(t) and t =~ @media_type
 
-  # Where `:crypto` does not offer ML-DSA-87 (OTP 27, an OpenSSL before 3.5, a FIPS provider
+  # Where `:crypto` does not offer ML-DSA-87 (OTP 28.0, an OpenSSL before 3.5, a FIPS provider
   # without it). Asked by trying, not by `:crypto.supports/1`: in FIPS mode that list leaves
   # mldsa87 out even where the provider serves it (measured 2026-11-29 on OpenSSL FIPS provider
   # 3.5.9), so it would refuse every FIPS host. A verify of zeros answers `false` wherever

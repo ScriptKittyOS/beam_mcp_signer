@@ -89,7 +89,7 @@ true = :crypto.verify(:mldsa87, :none, BeamMCP.Connectome.Canonical.encode!(grap
   cannot select the deterministic variant: two signatures of the same bytes differ, and both
   verify.
 - **Where it runs.** OTP 28.1 or later, with `:crypto` linked to OpenSSL 3.5 or later
-  (`:mldsa87 in :crypto.supports(:public_keys)`). OTP 27, or an OTP linked to an older
+  (`:mldsa87 in :crypto.supports(:public_keys)`). OTP 28.0, or an OTP linked to an older
   OpenSSL, answers every call `{:error, :crypto_refused}`. CI runs the ML-DSA tests on the
   box leg (OTP 28.5.0.9 on Ubuntu 26.04's arm64 runner, OpenSSL 3.5.5) and fails that leg if
   `:crypto` does not offer the algorithm.
@@ -331,8 +331,9 @@ Where the keys live between calls is the host's decision.
 not a dependency of this package in the other direction, and it never will be. A host that
 wants signatures adds this package and attaches the module; one that does not, does not.
 
-Apache-2.0. Erlang/OTP 27 or newer, Elixir 1.17 or newer -- the same floor as core (ML-DSA-87
-as above).
+Apache-2.0. Erlang/OTP 28 or newer, Elixir 1.18.4 or newer -- the same floor as core, from
+1.1.0 (ML-DSA-87 as above). A host on OTP 27 can stay on `~> 1.0.2`, which receives no further
+fixes.
 
 **The project.** Reference documentation is on [HexDocs](https://hexdocs.pm/beam_mcp_signer).
 What a host can rely on, and how to report a vulnerability: [`SECURITY.md`](SECURITY.md). Why

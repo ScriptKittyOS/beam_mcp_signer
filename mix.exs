@@ -8,17 +8,20 @@ defmodule BeamMCP.Signer.Ed25519.MixProject do
   @source_url "https://github.com/ScriptKittyOS/beam_mcp_signer"
 
   # The same floor as beam_mcp: the behaviour this package implements lives there, and one
-  # OTP line for both is one fewer thing for a host to reason about. Ed25519 in `:crypto` is
-  # far older than 27; the floor is core's, not this package's. ML-DSA-87 needs more (OTP 28.1
-  # or later, linked to OpenSSL 3.5 or later) and answers `:crypto_refused` below it, so the
-  # floor is not raised for it: a host on OTP 27 keeps Ed25519.
-  @otp_floor 27
+  # OTP line for both is one fewer thing for a host to reason about. From 1.1.0 core's floor
+  # is OTP 28 (its README, "The OTP floor", says why: two faults of OTP 27 that core works
+  # around no longer); nothing in this package needs more than 27, and the floor is core's.
+  # ML-DSA-87 needs OTP 28.1 or later, linked to OpenSSL 3.5 or later, and answers
+  # `:crypto_refused` below it, so the floor is not raised for it: a host on OTP 28.0, or on
+  # an older OpenSSL, keeps ECDSA P-384 and Ed25519.
+  @otp_floor 28
 
   def project do
     [
       app: :beam_mcp_signer,
       version: @version,
-      elixir: "~> 1.17",
+      # OTP 28 needs Elixir 1.18.4 or newer, the first 1.18 with a build for it (core's pair).
+      elixir: "~> 1.18 and >= 1.18.4",
       elixirc_options: [warnings_as_errors: true],
       # test/support/ holds code the tests load (the strict CBOR reader), not tests.
       test_ignore_filters: [&String.starts_with?(&1, "test/support/")],

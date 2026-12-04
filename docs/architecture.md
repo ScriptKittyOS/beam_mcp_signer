@@ -51,7 +51,7 @@ holds no client. `BeamMCP.Signer.Verify` checks what all of them make, and signs
   verifies the signature under the public key (`{:error, {:public_key, :does_not_verify}}`
   when the two keys are not a pair) and over bytes one bit away (`{:error,
   :self_check_failed}` when that verifies too) before returning it. The public key is the
-  host's because `:crypto` derives none from a seed. On a runtime without ML-DSA-87 (OTP 27,
+  host's because `:crypto` derives none from a seed. On a runtime without ML-DSA-87 (OTP 28.0,
   or OpenSSL before 3.5) every call is `{:error, :crypto_refused}`.
 - **`BeamMCP.Signer.COSE`** (`lib/beam_mcp/signer/cose.ex`): the same behaviour, MLDSA87's
   two keys read the same way (each function called once), and `opts[:issuer]`. It builds a
