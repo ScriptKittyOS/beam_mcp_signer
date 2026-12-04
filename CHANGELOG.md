@@ -17,6 +17,14 @@ SPDX-License-Identifier: Apache-2.0
   later linked to OpenSSL 3.5 or later. The CI floor leg is now OTP 28.5.0.9 with Elixir
   1.18.4, exactly. A host on OTP 27 can stay on `~> 1.0.2`, which receives no further fixes.
 
+- **The release tool checks with `beam_mcp_signer` `1.0.2`** (was `0.5.0`).
+  `tools/release_signature.exs` installs it through `tools/release_signature.lock`, whose
+  checksums are the ones hex.pm serves for the published `1.0.2` releases. The signer's surface
+  is `0.5.0`'s; `1.0.1` and `1.0.2` refuse more malformed input. Every published release from
+  `1.0.0` verifies under the new tool as `docs/verifying-releases.md` gives the commands. A
+  test now holds the tool's pin, its lock and that page to one version. Nothing in the package
+  changes.
+
 ## [1.0.2] - 2026-12-03
 
 ### Fixed

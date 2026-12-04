@@ -286,7 +286,7 @@ reading a terminal, checks the status and not the text. It requires both algorit
 told otherwise. A reader who relies
 on one names only that one, with `--require mldsa87` or `--require ecdsa_p384_sha384`. There is
 no any-of, because a reader who would accept "either" loses the moment someone strips the
-signature they rely on. The tool is this package's `0.5.0` from hex.pm, installed through
+signature they rely on. The tool is this package's `1.0.2` from hex.pm, installed through
 `tools/release_signature.lock` with each package's checksum. Any FIPS 204 or FIPS 186-5
 implementation can do the same check. For example, OpenSSL 3.5 checks the ML-DSA-87 signature:
 
