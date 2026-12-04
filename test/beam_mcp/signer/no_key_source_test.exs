@@ -130,12 +130,13 @@ defmodule BeamMCP.Signer.NoKeySourceTest do
              {Keys, :read, 2},
              {Keys, :remote_opts, 2},
              {Keys, :signing_key, 1},
-             {Text, :control?, 1},
+             {Text, :issuer?, 1},
              {MLDSA87, :sign, 2},
              {:crypto, :hash, 2},
              {:erlang, :byte_size, 1},
              {:erlang, :get_module_info, 2},
              {:erlang, :is_binary, 1},
+             {:erlang, :is_integer, 1},
              {:erlang, :is_list, 1}
            ]
 

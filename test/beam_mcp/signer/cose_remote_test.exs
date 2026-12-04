@@ -58,6 +58,23 @@ defmodule BeamMCP.Signer.COSERemoteTest do
     assert seeded_tbs == tbs
   end
 
+  # From 1.1.0 the issuer is at most 255 bytes of text or 64 of bytes (G-200), so a statement's
+  # ToBeSigned is always far under the 4,096 bytes AWS KMS signs as a raw message, and
+  # `mu: :auto` always sends the raw bytes.
+  test "COSE: with the longest issuer the profile admits, the remote is asked for the raw ToBeSigned" do
+    assert {:ok, _carrier} =
+             COSE.sign("{}",
+               remote: remote(self()),
+               public_key: @pub,
+               issuer: String.duplicate("~", 255)
+             )
+
+    assert_received {:asked, {:raw, tbs}}
+    # 463 bytes for this two-byte statement; the body's length field grows by at most 8 bytes
+    # for the largest, so 471 is the most any statement's ToBeSigned can be.
+    assert byte_size(tbs) == 463
+  end
+
   test "COSE: both a seed and a remote, and a bad :mu, are refused before anything is signed" do
     assert {:error, :private_key_and_remote} =
              COSE.sign("{}",

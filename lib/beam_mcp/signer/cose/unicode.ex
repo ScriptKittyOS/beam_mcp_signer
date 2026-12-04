@@ -8,9 +8,7 @@ defmodule BeamMCP.Signer.COSE.Unicode do
   # (tools/unicode_tables.sh pins each by sha256); do not edit by hand. The four tables of the
   # N6 text rule (profile v0.1 §2.4) and the canonical combining classes, as ranges sorted by first
   # code point: Cn (unassigned), Cf (format controls), NFC_Quick_Check No and Maybe, and every
-  # code point whose ccc is not 0 with its class. One table more is not the text rule's:
-  # `control`, Cc with Zl and Zp, which the statement's issuer may not hold (the issuer's own
-  # grammar, `BeamMCP.Signer.COSE.Text.control?/1`). The data is Unicode's, under the Unicode
+  # code point whose ccc is not 0 with its class. The data is Unicode's, under the Unicode
   # License v3; the profile pins this version, so the runtime's own Unicode tables are never read.
 
   def version, do: "15.0.0"
@@ -750,14 +748,6 @@ defmodule BeamMCP.Signer.COSE.Unicode do
       {0x1D173, 0x1D17A},
       {0xE0001, 0xE0001},
       {0xE0020, 0xE007F}
-    }
-  end
-
-  def control do
-    {
-      {0x0000, 0x001F},
-      {0x007F, 0x009F},
-      {0x2028, 0x2029}
     }
   end
 

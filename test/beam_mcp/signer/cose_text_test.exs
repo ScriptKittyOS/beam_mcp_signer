@@ -76,43 +76,57 @@ defmodule BeamMCP.Signer.COSE.TextTest do
   end
 
   # The text rule is a floor, and a field's grammar keeps out what the field must not hold. The
-  # issuer had none until 1.0.2: a line feed and a forged log line, an escape sequence, a NUL
-  # and U+2028 were each signed, verified and handed back to the host unchanged.
-  test "COSE's issuer: no control (Cc) and no line or paragraph separator (Zl, Zp), all 67" do
-    controls = for cp <- 0..0x10FFFF, UCD.control?(cp), do: cp
-    assert length(controls) == 67
-    assert Enum.take(controls, 3) == [0, 1, 2]
-    assert Enum.take(controls, -2) == [0x2028, 0x2029]
-
+  # issuer had none until 1.0.2 (a line feed and a forged log line, an escape sequence, a NUL
+  # and U+2028 were each signed), and until 1.1.0 it was any one line of Unicode text, so two
+  # issuers could print alike (G-200). From 1.1.0 it is N6's: text of 1 to 255 bytes of 0x21 to
+  # 0x7E, or bytes of 1 to 64. Each refused issuer here passes the text rule itself where it is
+  # text, so the refusal is the issuer's grammar.
+  test "COSE's issuer is N6's: printable ASCII without the space, 1 to 255 bytes; or 1 to 64 bytes" do
     sign = &COSE.sign("b", private_key: <<0::256>>, public_key: <<0::20_736>>, issuer: &1)
 
-    for cp <- controls, issuer <- [<<cp::utf8>>, <<"box", cp::utf8, "17">>, <<"é", cp::utf8>>] do
+    controls = for cp <- 0..0x10FFFF, UCD.control?(cp), do: cp
+    assert length(controls) == 67
+
+    for cp <- controls, issuer <- [<<cp::utf8>>, <<"box", cp::utf8, "17">>] do
       assert verdict(issuer) == :ok, "the text rule itself admits U+#{Integer.to_string(cp, 16)}"
       assert sign.(issuer) == {:error, {:issuer, :invalid}}, inspect(issuer)
     end
 
-    # The generated table is the data file's, by the tests' own parser.
-    table = for {lo, hi} <- Tuple.to_list(Unicode.control()), cp <- lo..hi, do: cp
-    assert table == controls
+    look_alikes = ["box 17", "box-17 ", " ", "box\u034F-17", "\u3164", "b\u043Ex-17"]
+    others = ["Müller-GmbH-17", "名前", "\uE000", "é", "", String.duplicate("a", 256)]
 
-    # What is no control is judged as before: these pass the issuer and are refused later, for
-    # the key (or, where :crypto has no ML-DSA-87, for that).
-    for issuer <- ["box-17", "Müller GmbH 17", "名前", "a b", "\uE000"] do
-      assert {:error, later} = sign.(issuer)
-      assert later != {:issuer, :invalid}, inspect(issuer)
+    for issuer <- look_alikes ++ others do
+      assert verdict(issuer) == :ok, inspect(issuer)
+      assert sign.(issuer) == {:error, {:issuer, :invalid}}, inspect(issuer)
     end
-  end
 
-  test "COSE's issuer: text the rule refuses, or more than 65,536 bytes either way, is no carrier" do
     for bad <- [
           "a\u202Eb",
           "\u200B",
           "\u0378",
+          <<0xFF>>,
           String.duplicate("a", 65_537),
-          {:bytes, <<0::size(65_537 * 8)>>}
+          {:bytes, ""},
+          {:bytes, :binary.copy(<<0>>, 65)}
         ] do
-      assert COSE.sign("b", private_key: <<0::256>>, public_key: <<0::20_736>>, issuer: bad) ==
-               {:error, {:issuer, :invalid}}
+      assert sign.(bad) == {:error, {:issuer, :invalid}}, inspect(bad)
+    end
+
+    # What N6 admits passes the issuer and is refused later, for the key (or, where :crypto has
+    # no ML-DSA-87, for that).
+    printable = for c <- 0x21..0x7E, into: "", do: <<c>>
+
+    for issuer <- [
+          "box-17",
+          "!",
+          "~",
+          printable,
+          String.duplicate("a", 255),
+          {:bytes, <<0>>},
+          {:bytes, :binary.copy(<<0>>, 64)}
+        ] do
+      assert {:error, later} = sign.(issuer)
+      assert later != {:issuer, :invalid}, inspect(issuer)
     end
   end
 end

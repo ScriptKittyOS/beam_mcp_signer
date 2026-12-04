@@ -52,7 +52,8 @@ Each item is answered with what was read, what was tried, and what was found.
    For text: does `lib/beam_mcp/signer/cose/text.ex` apply profile v0.1 §2.4 exactly, against
    `lib/beam_mcp/signer/cose/unicode.ex` as `tools/unicode_tables.sh` regenerates it from the
    pinned data, with no normaliser called anywhere under `lib/`? Is the statement's issuer
-   held to its own grammar besides (no Cc, Zl or Zp), on sign and on verify?
+   held to N6's (text of 1 to 255 bytes of 0x21 to 0x7E, or bytes of 1 to 64), by the one
+   function both sign and verify call?
    For ECDSA P-384: SHA-384 and no other digest, the curve named as a literal, and the
    signature checked under the public key before it is returned?
    For `Verify`: can a policy be written that accepts any one of several signatures (it must

@@ -9,6 +9,20 @@ SPDX-License-Identifier: Apache-2.0
 
 ### Changed
 
+- **A statement's issuer is N6's: printable ASCII without the space, or a short byte string.**
+  `COSE.sign/2` takes, and `Verify.cose/3` accepts, an issuer that is text of 1 to 255 bytes,
+  each `0x21` to `0x7E`, or `{:bytes, binary}` of 1 to 64 bytes. Until now it was any one line
+  of Unicode text (up to 65,536 bytes) or bytes up to 65,536, so two issuers could verify and
+  print alike: a trailing space, an invisible filler such as U+034F or U+3164, a letter from
+  another script. How to tell whether you are affected: your host signs with an issuer that has
+  a space, a character outside ASCII, more than 255 bytes, or no characters, or with a
+  byte-string issuer of no bytes or more than 64. Signing then answers
+  `{:error, {:issuer, :invalid}}`, and a statement signed earlier with such an issuer no longer
+  verifies (`:text_grammar_mismatch`, or `:value_out_of_range` for bytes). A name for people
+  belongs in the host's own records, outside the signed statement. This narrows what a minor
+  release accepts; the statement profile (N6 v0.1) is provisional, and both systems that share
+  it hold this rule.
+
 - **The floor is Erlang/OTP 28 and Elixir 1.18.4** (was OTP 27 and Elixir 1.17), the same
   floor as `beam_mcp` 1.1.0, whose README says why (two faults of OTP 27 that core worked
   around in 1.0.2). How to tell whether you are affected: your node runs OTP 27, or your Elixir

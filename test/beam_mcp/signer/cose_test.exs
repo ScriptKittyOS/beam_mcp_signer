@@ -222,10 +222,10 @@ defmodule BeamMCP.Signer.COSETest do
        do: {:ok, %{kid: kid, pub: pub}}
 
   describe "refusals: answers, never raises, and no key byte in any" do
-    test "no issuer, or an issuer that is neither NFC text nor {:bytes, b}" do
+    test "no issuer, or an issuer that is neither N6's text nor {:bytes, b} of 1 to 64 bytes" do
       assert COSE.sign("b", private_key: @seed, public_key: @pub) == {:error, :no_issuer}
 
-      for bad <- ["é", <<0xFF>>, 1, :atom, {:bytes, 1}, nil] do
+      for bad <- ["é", <<0xFF>>, "", "a b", 1, :atom, {:bytes, 1}, {:bytes, ""}, nil] do
         assert COSE.sign("b", opts(issuer: bad)) == {:error, {:issuer, :invalid}}, inspect(bad)
       end
     end

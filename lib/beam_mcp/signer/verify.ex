@@ -251,13 +251,14 @@ defmodule BeamMCP.Signer.Verify do
   Returns `{:ok, %{verdict: :claim, issuer: issuer, typ: typ}}`, `issuer` text or
   `{:bytes, binary}` as it was signed; or `{:error, code}` with the profile's code. A body
   defect is found after the signature verifies: the key signed bytes the profile refuses.
-  A text issuer that holds a control character or a line or paragraph separator (Cc, Zl, Zp)
-  is such a defect, `:text_grammar_mismatch` (from 1.0.2; the signer refuses to write one), so
-  the text handed back is one line. It is still text a key holder chose: print it quoted
-  (`inspect/1`), and compare issuers as bytes, since look-alike letters and invisible fillers
-  are not refused. None of this holds for a byte-string issuer: `{:bytes, binary}` is any
-  bytes its signer chose, a line feed or an escape among them, and the tag is what says so.
-  Print one as hex (`Base.encode16/1`), never as the text it may spell.
+  The issuer is N6's: text of 1 to 255 bytes, each a printable ASCII character other than the
+  space (0x21 to 0x7E), or `{:bytes, binary}` of 1 to 64 bytes. Text outside that is such a
+  defect, `:text_grammar_mismatch`, and bytes outside it `:value_out_of_range` (from 1.1.0;
+  until then any one line of Unicode text, and bytes up to 65,536, verified; the signer
+  refuses to write either). So two text issuers that differ never print alike, and none drives
+  a terminal; compare issuers as bytes all the same. A byte-string issuer is any bytes its
+  signer chose, a line feed or an escape among them, and the tag is what says so: print one as
+  hex (`Base.encode16/1`), never as the text it may spell.
   Canonical bytes that are not the ones named are
   `{:error, {:attachment, "2", :foreign_digest_mismatch}}`, the profile's attachment finding
   for body key 2: the statement verified, and it is about other bytes. Also `:no_public_key`, `{:public_key, :not_2592_bytes | :unreadable}`, `:crypto_refused`
@@ -549,13 +550,13 @@ defmodule BeamMCP.Signer.Verify do
   defp field(1, :error), do: {:error, :issuer_missing}
   defp field(2, :error), do: {:error, :field_missing}
 
-  # Text has passed the text rule in the decode, and is held here to the issuer's grammar (no
-  # control, no line or paragraph separator: the host prints what this returns); bytes are held
-  # to 65,536, as the signer holds them.
+  # N6's issuer, as the signer holds it (from 1.1.0, G-200): text of 1 to 255 bytes of 0x21 to
+  # 0x7E, or bytes of 1 to 64 (`Text.issuer?/1`, the signer's check too). The host prints what
+  # this returns, and no two issuers that differ print alike.
   defp field(1, {:ok, t}) when is_binary(t),
-    do: if(Text.control?(t), do: {:error, :text_grammar_mismatch}, else: :ok)
+    do: if(Text.issuer?(t), do: :ok, else: {:error, :text_grammar_mismatch})
 
-  defp field(1, {:ok, {:bytes, b}}) when byte_size(b) <= 65_536, do: :ok
+  defp field(1, {:ok, {:bytes, b}}) when byte_size(b) in 1..64, do: :ok
   defp field(1, {:ok, {:bytes, _b}}), do: {:error, :value_out_of_range}
   defp field(1, {:ok, _other}), do: {:error, :field_type_mismatch}
   defp field(2, {:ok, ref}), do: foreign_ref(ref)
