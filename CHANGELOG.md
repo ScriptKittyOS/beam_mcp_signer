@@ -7,6 +7,16 @@ SPDX-License-Identifier: Apache-2.0
 
 ## [Unreleased]
 
+### Changed
+
+- **The floor is Erlang/OTP 28 and Elixir 1.18.4** (was OTP 27 and Elixir 1.17), the same
+  floor as `beam_mcp` 1.1.0, whose README says why (two faults of OTP 27 that core worked
+  around in 1.0.2). How to tell whether you are affected: your node runs OTP 27, or your Elixir
+  is older than 1.18.4, and `mix check_otp` or the build now stops with a message that names
+  the floor. Nothing in this package changed its behaviour. ML-DSA-87 still needs OTP 28.1 or
+  later linked to OpenSSL 3.5 or later. The CI floor leg is now OTP 28.5.0.9 with Elixir
+  1.18.4, exactly. A host on OTP 27 can stay on `~> 1.0.2`, which receives no further fixes.
+
 ## [1.0.2] - 2026-12-03
 
 ### Fixed

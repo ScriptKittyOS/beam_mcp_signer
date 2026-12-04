@@ -104,8 +104,8 @@ defmodule BeamMCP.Signer.Verify do
       cannot be required (`:ed25519` included);
     * `{:signatures, :invalid}`, `{:keys, :invalid}` -- not a map, or a key that names no
       scheme;
-    * `:crypto_refused` -- `:crypto` will not verify that algorithm here (OTP 27, an OpenSSL
-      before 3.5, a FIPS provider without it);
+    * `:crypto_refused` -- `:crypto` will not verify that algorithm here (OTP 28.0, an
+      OpenSSL before 3.5, a FIPS provider without it);
     * `:bad_arguments` -- `bytes` is not a binary, or `opts` is not a list.
   """
   @spec signatures(binary(), map(), keyword()) ::

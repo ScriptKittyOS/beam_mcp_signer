@@ -35,7 +35,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { leg: floor,  otp: "27", elixir: "1.17", os: ubuntu-24.04, version-type: loose, mldsa: "0" }
+          - { leg: floor,  otp: "28.5.0.9", elixir: "1.18.4", os: ubuntu-24.04, version-type: strict, mldsa: "0" }
           - { leg: pinned, otp: "28", elixir: "1.18", os: ubuntu-24.04, version-type: loose, mldsa: "0" }
           - { leg: head,   otp: "29", elixir: "1.20", os: ubuntu-24.04, version-type: loose, mldsa: "0" }
           - { leg: box,    otp: "28.5.0.9", elixir: "1.20.4", os: ubuntu-26.04-arm, version-type: strict, mldsa: "1" }
