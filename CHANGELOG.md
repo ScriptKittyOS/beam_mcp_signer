@@ -9,6 +9,16 @@ SPDX-License-Identifier: Apache-2.0
 
 ### Changed
 
+- **Release tags from `v1.1.0` are signed with an ECDSA P-384 key** (was Ed25519). Either
+  of two P-384 keys, both published on the maintainer's GitHub account, signs a tag from
+  `v1.1.0`; tags `v0.1.0` to `v1.0.2` stay signed with the Ed25519 key.
+  `docs/verifying-releases.md` lists all three fingerprints with the tags each covers, and its
+  tag check picks the key by the tag's version: a new tag signed with the Ed25519 key does not
+  pass, nor an old tag signed with a P-384 key. How to tell whether you are affected: you
+  verify tags with your own copy of the old check, which pins the one fingerprint; take the
+  page's again. The suite runs the check on tags planted for each case. Nothing in the
+  package changes.
+
 - **A statement's issuer is N6's: printable ASCII without the space, or a short byte string.**
   `COSE.sign/2` takes, and `Verify.cose/3` accepts, an issuer that is text of 1 to 255 bytes,
   each `0x21` to `0x7E`, or `{:bytes, binary}` of 1 to 64 bytes. Until now it was any one line
