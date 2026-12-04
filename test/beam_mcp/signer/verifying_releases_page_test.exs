@@ -240,6 +240,23 @@ defmodule BeamMCP.Signer.VerifyingReleasesPageTest do
     assert Version.compare(w, Mix.Project.config()[:version]) != :lt, w
   end
 
+  # The release tool installs a published signer, never this tree. Its pin, its lock and this
+  # page name one version: a bump that moves one and not the others would install a version
+  # nobody pinned, or tell the reader the wrong one.
+  test "the release tool's pinned signer is the one its lock holds and the page names" do
+    script = File.read!("tools/release_signature.exs")
+
+    [_, pinned] =
+      Regex.run(~r/^Mix\.install\(\[\{:beam_mcp_signer, "== (\d+\.\d+\.\d+)"\}\],$/m, script)
+
+    assert File.read!("tools/release_signature.lock") =~
+             ~s("beam_mcp_signer": {:hex, :beam_mcp_signer, "#{pinned}")
+
+    assert script =~ "# THE TOOL is beam_mcp_signer #{pinned} from hex.pm"
+    assert File.read!(@page) =~ "The tool is this package's `#{pinned}` from hex.pm"
+    assert Version.match?(pinned, "~> 1.0")
+  end
+
   # Every `elixir` a block runs is the extracted tool, from the tool's own directory (the
   # block test above runs the first; the `statement` line further down is run by no test,
   # and this holds its shape).
