@@ -10,7 +10,7 @@ defmodule BeamMCP.Signer.KMSLiveTest do
   # `KMS.public_key/1`. The signers then check every signature, as they always do.
   use ExUnit.Case, async: false
 
-  alias BeamMCP.Signer.{COSE, ECDSAP384, KMS, MLDSA87}
+  alias BeamMCP.Signer.{COSE, ECDSAP384, KMS, MLDSA87, TestTmp}
   alias BeamMCP.Signer.COSE.HashEnvelope
 
   @moduletag :aws_live
@@ -19,20 +19,24 @@ defmodule BeamMCP.Signer.KMSLiveTest do
   defp key(var), do: System.get_env(var) || flunk("#{var} is not set")
 
   defp aws(args, input \\ nil) do
+    dir = if input, do: TestTmp.dir!("kms-input")
+
     args =
       if input do
-        path =
-          Path.join(System.tmp_dir!(), "kms-input-#{System.unique_integer([:positive])}.json")
-
+        path = Path.join(dir, "input.json")
         File.write!(path, Jason.encode!(input))
         args ++ ["--cli-input-json", "file://" <> path]
       else
         args
       end
 
-    case System.cmd("aws", ["kms" | args] ++ ["--output", "json"], stderr_to_stdout: true) do
-      {out, 0} -> {:ok, Jason.decode!(out)}
-      {out, _} -> {:error, {:aws_cli, String.trim(out)}}
+    try do
+      case System.cmd("aws", ["kms" | args] ++ ["--output", "json"], stderr_to_stdout: true) do
+        {out, 0} -> {:ok, Jason.decode!(out)}
+        {out, _} -> {:error, {:aws_cli, String.trim(out)}}
+      end
+    after
+      if dir, do: File.rm_rf!(dir)
     end
   end
 

@@ -10,6 +10,7 @@ defmodule BeamMCP.Signer.COSE.HashEnvelopeTenGBTest do
 
   alias BeamMCP.Signer.COSE.HashEnvelope
   alias BeamMCP.Signer.Test.HashEnvelopeVerifier
+  alias BeamMCP.Signer.TestTmp
 
   @moduletag :ten_gb
   @moduletag :mldsa87
@@ -27,12 +28,13 @@ defmodule BeamMCP.Signer.COSE.HashEnvelopeTenGBTest do
   @growth_limit 64 * 1_048_576
 
   setup do
-    path = Path.join(System.tmp_dir!(), "hash-envelope-10g-#{System.unique_integer([:positive])}")
+    dir = TestTmp.dir!("hash-envelope-10g")
+    path = Path.join(dir, "clip")
     {:ok, fd} = :file.open(path, [:write, :raw])
     {:ok, @size} = :file.position(fd, @size)
     :ok = :file.truncate(fd)
     :ok = :file.close(fd)
-    on_exit(fn -> File.rm(path) end)
+    on_exit(fn -> File.rm_rf(dir) end)
     %{path: path}
   end
 

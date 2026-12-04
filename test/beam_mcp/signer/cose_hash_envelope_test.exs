@@ -8,7 +8,7 @@ defmodule BeamMCP.Signer.COSE.HashEnvelopeTest do
   # RFC 9995) and not to itself. The key pair is ACVP's (tgId 3, tcId 51), as in cose_test.exs.
   use ExUnit.Case, async: true
 
-  alias BeamMCP.Signer.{COSE, MLDSA87}
+  alias BeamMCP.Signer.{COSE, MLDSA87, TestTmp}
   alias BeamMCP.Signer.COSE.{CBOR, HashEnvelope}
   alias BeamMCP.Signer.Test.{HashEnvelopeVerifier, StrictCBOR}
 
@@ -107,7 +107,8 @@ defmodule BeamMCP.Signer.COSE.HashEnvelopeTest do
     end
 
     test "SHA-512 is the default: 258 = -44 and a 64-byte payload, sha512sum's digest" do
-      path = Path.join(System.tmp_dir!(), "hash-envelope-#{System.unique_integer([:positive])}")
+      dir = TestTmp.dir!("hash-envelope")
+      path = Path.join(dir, "clip")
       File.write!(path, "a clip")
 
       try do
@@ -117,7 +118,7 @@ defmodule BeamMCP.Signer.COSE.HashEnvelopeTest do
         assert byte_size(digest) == 64
         assert {:ok, %{digest: ^digest, payload_hash: -44}} = verify(out)
       after
-        File.rm!(path)
+        File.rm_rf!(dir)
       end
     end
 
@@ -205,7 +206,8 @@ defmodule BeamMCP.Signer.COSE.HashEnvelopeTest do
     end
 
     test "a file streamed in 1 MiB chunks gives the file's digest" do
-      path = Path.join(System.tmp_dir!(), "hash-envelope-#{System.unique_integer([:positive])}")
+      dir = TestTmp.dir!("hash-envelope")
+      path = Path.join(dir, "clip")
       bytes = :crypto.strong_rand_bytes(3 * 1_048_576 + 17)
       File.write!(path, bytes)
 
@@ -214,7 +216,7 @@ defmodule BeamMCP.Signer.COSE.HashEnvelopeTest do
         expected = :crypto.hash(:sha512, bytes)
         assert {:ok, %{digest: ^expected}} = verify(out)
       after
-        File.rm!(path)
+        File.rm_rf!(dir)
       end
     end
 

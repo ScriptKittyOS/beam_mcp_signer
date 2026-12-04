@@ -37,6 +37,10 @@ root=$(git rev-parse --show-toplevel)
 want_hex=${RELEASE_HEX:-$(tr -d '[:space:]' < "$root/tools/hex-version")}
 work=$(mktemp -d "${TMPDIR:-/tmp}/beam_mcp_signer-release.XXXXXX"); trap 'rm -rf "$work"' EXIT
 git -C "$root" -c tar.umask=022 archive --format=tar "$ref" | tar -xp -C "$work"
+# The ref's .tool-versions decides the Elixir that builds. A ref without one gets this tree's:
+# with none, a version manager reads the nearest .tool-versions above the scratch directory,
+# which is in the shared temporary directory, where another account can put one (G-210).
+[ -f "$work/.tool-versions" ] || cp "$root/.tool-versions" "$work/.tool-versions"
 cd "$work"
 # Checked HERE, in the tree that builds: a version manager keeps one Hex per Elixir install and
 # picks the Elixir from this tree's .tool-versions, the ref's. `|| true`: with no Hex at all,

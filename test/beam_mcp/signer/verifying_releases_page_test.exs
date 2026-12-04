@@ -7,6 +7,8 @@ defmodule BeamMCP.Signer.VerifyingReleasesPageTest do
   """
   use ExUnit.Case, async: false
 
+  alias BeamMCP.Signer.TestTmp
+
   @page "docs/verifying-releases.md"
   @package "beam_mcp_signer"
   # The blocks that check an attestation: build provenance twice, the SBOM, the signature.
@@ -390,7 +392,7 @@ defmodule BeamMCP.Signer.VerifyingReleasesPageTest do
   # `w` names the release whose tool it runs: `tool_tag: "no"` fails that tag's check, and
   # `tool_commit: :without` has it name the commit with no tool.
   defp run_block(block, type, shell, opts) do
-    dir = Path.join(System.tmp_dir!(), "page-block-#{System.unique_integer([:positive])}")
+    dir = TestTmp.dir!("page-block")
     for sub <- ["bin", "work"], do: File.mkdir_p!(Path.join(dir, sub))
     on_exit(fn -> File.rm_rf!(dir) end)
     commit = "0123456789abcdef0123456789abcdef01234567"
@@ -516,7 +518,7 @@ defmodule BeamMCP.Signer.VerifyingReleasesPageTest do
     # Under bash and under sh, as the blocks that call it are: the page says so, and a
     # last review found this one run under bash alone.
     for shell <- ["bash", "sh"] do
-      dir = Path.join(System.tmp_dir!(), "tag-check-#{System.unique_integer([:positive])}")
+      dir = TestTmp.dir!("tag-check")
       File.mkdir_p!(dir)
       on_exit(fn -> File.rm_rf!(dir) end)
       File.write!(Path.join(dir, "check.sh"), check)
