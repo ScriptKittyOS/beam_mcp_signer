@@ -23,9 +23,8 @@ defmodule BeamMCP.Signer.COSE.Text do
   # ASCII text headers about a quarter of a second before any signature was checked.
   #
   # The rule is a floor: it admits controls and separators, and a field's own grammar keeps out
-  # what the field must not hold. `control?/1` is the statement issuer's: true for text that
-  # holds a control (Cc) or a line or paragraph separator (Zl, Zp), which let a signed issuer
-  # forge a line in a log or drive a terminal when a host prints it.
+  # what the field must not hold (the statement's issuer and a hash envelope's location are
+  # printable ASCII, checked where they are read).
 
   import Bitwise
 
@@ -65,12 +64,16 @@ defmodule BeamMCP.Signer.COSE.Text do
   end
 
   @doc false
-  @spec control?(String.t()) :: boolean()
-  def control?(<<>>), do: false
-  def control?(<<byte, rest::binary>>) when byte in 0x20..0x7E, do: control?(rest)
-  def control?(<<cp::utf8, rest::binary>>), do: in?(Unicode.control(), cp) or control?(rest)
-  # Bytes that are not UTF-8 are no issuer either; both callers have refused them before this.
-  def control?(_not_utf8), do: true
+  # N6's issuer as text (profile v0.1; from 1.1.0, G-200): 1 to 255 bytes, each a printable
+  # ASCII character other than the space, 0x21 to 0x7E. The signer and the verifier both ask
+  # here, so they cannot hold the issuer to two rules.
+  @spec issuer?(binary()) :: boolean()
+  def issuer?(t) when byte_size(t) in 1..255, do: printable?(t)
+  def issuer?(_t), do: false
+
+  defp printable?(<<>>), do: true
+  defp printable?(<<byte, rest::binary>>) when byte in 0x21..0x7E, do: printable?(rest)
+  defp printable?(_other), do: false
 
   # Binary search over a tuple of {lo, hi} ranges sorted by lo.
   defp in?(ranges, cp), do: find(ranges, cp, 0, tuple_size(ranges) - 1) != nil

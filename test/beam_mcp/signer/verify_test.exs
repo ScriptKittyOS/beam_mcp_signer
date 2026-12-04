@@ -388,9 +388,11 @@ defmodule BeamMCP.Signer.VerifyTest do
     end
 
     # The issuer is handed back to the host, which prints it. A peer whose key the verifier
-    # trusts could sign one that holds a line feed and a forged log line, or an escape
-    # sequence; until 1.0.2 each of these verified and came back unchanged.
-    test "the issuer's grammar: a control or a line or paragraph separator is no issuer" do
+    # trusts could sign one that holds a line feed and a forged log line, or an escape sequence
+    # (each verified until 1.0.2), or one that prints like another issuer: a trailing space, an
+    # invisible filler, a letter from another script (each verified until 1.1.0, G-200). N6's
+    # issuer is text of 1 to 255 bytes of 0x21 to 0x7E, or bytes of 1 to 64.
+    test "the issuer is N6's: printable ASCII without the space, 1 to 255 bytes; or 1 to 64 bytes" do
       forged = "box-17\n2026-12-01 12:00:00 [info] verified: admin"
 
       for issuer <- [
@@ -402,20 +404,38 @@ defmodule BeamMCP.Signer.VerifyTest do
             "\x7F",
             "\u0085",
             "\u2028",
-            "\u2029"
+            "\u2029",
+            "box 17",
+            "box-17 ",
+            " ",
+            "box\u034F-17",
+            "\u3164",
+            "b\u043Ex-17",
+            "Müller-GmbH-17",
+            "名前",
+            "",
+            String.duplicate("a", 256)
           ] do
         carrier = signed(@statement_header, enc(body(%{1 => issuer})))
         assert cose(carrier) == {:error, :text_grammar_mismatch}, inspect(issuer)
       end
 
-      for issuer <- ["box-17", "Müller GmbH 17", "名前"] do
+      for issuer <- ["box-17", "!", "~", "requisition-lab-dev", String.duplicate("a", 255)] do
         carrier = signed(@statement_header, enc(body(%{1 => issuer})))
         assert {:ok, %{verdict: :claim, issuer: ^issuer}} = cose(carrier)
       end
 
-      # A byte-string issuer is bytes, tagged as such for the host: no text grammar applies.
-      carrier = signed(@statement_header, enc(body(%{1 => {:bytes, "a\nb"}})))
-      assert {:ok, %{issuer: {:bytes, "a\nb"}}} = cose(carrier)
+      # A byte-string issuer is bytes, tagged as such for the host: no text grammar applies, only
+      # the length.
+      for b <- ["a\nb", <<0>>, :binary.copy(<<0xFF>>, 64)] do
+        carrier = signed(@statement_header, enc(body(%{1 => {:bytes, b}})))
+        assert {:ok, %{issuer: {:bytes, ^b}}} = cose(carrier)
+      end
+
+      for b <- ["", :binary.copy(<<0>>, 65)] do
+        carrier = signed(@statement_header, enc(body(%{1 => {:bytes, b}})))
+        assert cose(carrier) == {:error, :value_out_of_range}, inspect(b)
+      end
     end
 
     test "a ForeignRef's optional locator (key 3) is accepted, never trusted" do

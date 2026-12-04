@@ -43,13 +43,12 @@ defmodule BeamMCP.Signer.COSE do
   (each the bytes or a zero-arity function; each function called once per signature), or
   `:remote` (and `:mu`) in place of `:private_key` for a key held in a KMS or an HSM, as
   `BeamMCP.Signer.MLDSA87` reads them (the ToBeSigned is the protected header and the body,
-  under 4,096 bytes unless the issuer is long, and `mu: :auto` picks the raw bytes or μ by its
-  size), and
-  `:issuer`, the statement's issuer, required: text under N6's text rule (Unicode 15.0.0, no
-  format or bidirectional controls, the NFC quick check YES, at most 65,536 bytes) that holds
-  no control character and no line or paragraph separator (general categories Cc, Zl and Zp;
-  from 1.0.2), or `{:bytes, binary}` of at most 65,536 bytes. Look-alike letters and
-  invisible fillers are not refused: a host prints an issuer quoted and compares it as bytes.
+  at most 471 bytes with the longest issuer, so `mu: :auto` sends the raw bytes), and
+  `:issuer`, the statement's issuer, required: N6's issuer, text of 1 to 255 bytes each a
+  printable ASCII character other than the space (0x21 to 0x7E), or `{:bytes, binary}` of 1
+  to 64 bytes (from 1.1.0; until then any one line of Unicode text, and bytes up to 65,536).
+  An issuer is an identifier: a name for people, in any script, belongs in the host's own
+  records, outside the signed statement.
   Nothing else: no environment variable, file, configuration or default.
   """
 
@@ -128,20 +127,16 @@ defmodule BeamMCP.Signer.COSE do
     _kind, _reason -> {:error, :crypto_refused}
   end
 
-  # N6's text limit (E9) for a text issuer comes with the encoder; a byte-string issuer is held to
-  # the same 65,536 bytes, so a carrier stays far below the 1,048,576 bytes a decoder admits.
-  defp issuer({:bytes, b} = issuer) when is_binary(b) and byte_size(b) <= 65_536,
+  # N6's issuer (profile v0.1; from 1.1.0, G-200): text of 1 to 255 bytes, each a printable
+  # ASCII character other than the space (0x21 to 0x7E), or bytes of 1 to 64. An issuer is an
+  # identifier, not a display name: no two issuers that differ can print alike, and no issuer
+  # drives a terminal. Text in that range is valid UTF-8 and passes N6's text rule as it stands.
+  # `Text.issuer?/1` is the verifier's check too.
+  defp issuer({:bytes, b} = issuer) when is_binary(b) and byte_size(b) in 1..64,
     do: {:ok, issuer}
 
-  # The text rule first (it also answers for bytes that are not UTF-8, which `control?/1` is
-  # never handed), then the issuer's own grammar: no control, no line or paragraph separator.
   defp issuer(t) when is_binary(t) do
-    with {:ok, _} <- CBOR.encode(t),
-         false <- Text.control?(t) do
-      {:ok, t}
-    else
-      _refused -> {:error, {:issuer, :invalid}}
-    end
+    if Text.issuer?(t), do: {:ok, t}, else: {:error, {:issuer, :invalid}}
   end
 
   defp issuer(_other), do: {:error, {:issuer, :invalid}}
