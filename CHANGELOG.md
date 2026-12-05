@@ -9,6 +9,12 @@ SPDX-License-Identifier: Apache-2.0
 
 ### Added
 
+- `docs/assurance-case.md`'s threat table has three rows on a quantum adversary:
+  - a forged signature of this package's;
+  - an ML-DSA-87 signature stripped so that only a classical one is checked;
+  - a forged release.
+
+  Each row names the tests behind it, and a test holds those citations to the tree.
 - **`docs/cbom.cdx.json`, a cryptographic bill of materials, in the package.** A provisional
   CycloneDX 1.6 document listing every algorithm the package hands OTP's `:crypto`: ML-DSA-87,
   ECDSA P-384 with SHA-384, Ed25519, SHA-384, SHA-512 and SHAKE256, each with where it is

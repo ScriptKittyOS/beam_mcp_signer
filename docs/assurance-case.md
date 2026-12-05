@@ -45,7 +45,10 @@ code, never raised on. The verifier signs nothing and reads only its arguments.*
 ## Threat model
 
 The asset is the host's private key; the goal is that this package adds no way for it to be
-read, kept or misused beyond the host's own call.
+read, kept or misused beyond the host's own call. The three rows that begin "A quantum
+adversary" take what a cryptographically relevant quantum computer would change: it forges
+Ed25519 and ECDSA P-384 signatures, and no known quantum attack forges ML-DSA-87's. Each of
+those rows names the tests behind it.
 
 | threat | in scope | how it is met |
 |---|---|---|
@@ -67,6 +70,9 @@ read, kept or misused beyond the host's own call.
 | A verifier that accepts whichever of two signatures verifies, so stripping the one a reader relies on goes unseen | yes | `Verify.signatures/3` takes the schemes that must all verify; an any-of cannot be written; tests strip each of AWS KMS's two recorded signatures in turn |
 | Untrusted carrier bytes exhausting memory or crashing the verifier | yes | the strict decoder checks size, depth, item count and every declared length against the bytes left before reading or allocating (N6 §2.2 D0, D12, D13), never raises on input, and agrees with a separately written decoder on mutated inputs and with the shared vector set's encoding cases |
 | A carrier verified against bytes taken on trust (its own digest) | yes | `cose/3` takes the canonical bytes and `hash_envelope/3` the artifact or its digest, and both check them last (`{:attachment, "2", :foreign_digest_mismatch}`, `:preimage_digest_mismatch`) |
+| A quantum adversary forging a signature this package made | partly: ML-DSA-87 yes; Ed25519 and ECDSA P-384 until the computer exists | `BeamMCP.Signer.MLDSA87` signs with ML-DSA-87 (FIPS 204), checked against NIST's ACVP vectors and Wycheproof's; the README leads with ML-DSA-87 and ECDSA P-384 and marks Ed25519 not recommended for new use, and `docs/cbom.cdx.json` says of each algorithm whether it is for new use. Tests: `test/beam_mcp/signer/mldsa87_vectors_test.exs` "ACVP sigVer, ML-DSA-87: every case :crypto can express agrees; the rest are counted by reason"; `test/beam_mcp/signer/cbom_test.exs` "every signature says whether it is for new use, and only Ed25519 is not" |
+| A quantum adversary stripping the ML-DSA-87 signature, so a forged classical one is all a verifier checks | yes, when the verifier requires `:mldsa87` | `Verify.signatures/3` takes the schemes that must all verify, so a policy that names `:mldsa87` fails on a document without it, whatever classical signature remains. Test: `test/beam_mcp/signer/verify_test.exs` "both required: stripping either signature fails, whichever remains valid" |
+| A quantum adversary forging a release of this package (hex.pm's RSA registry key, Sigstore's ECDSA P-256, the tag's Ed25519) | yes, through the release signature | the release signature's ML-DSA-87 leg, made with the project's own key; the verification tool requires both of its signatures unless the reader names fewer with `--require`. Tests: `test/beam_mcp/signer/release_signature_tool_test.exs` "a release signed under both keys verifies, and the line names it" "--require names what must verify: one algorithm alone is enough only when asked" |
 | The host's key storage, the node the host runs, OpenSSL defects | no | the host's and upstream's; stated in `SECURITY.md` |
 | Code already running in the same BEAM node | no | the BEAM has no in-node isolation; any process there can read the host's memory |
 
