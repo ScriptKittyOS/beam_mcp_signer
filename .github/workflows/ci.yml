@@ -278,6 +278,28 @@ jobs:
       - name: every file carries copyright and licence information (the version beam_mcp pins)
         run: pipx run reuse==6.2.0 lint
 
+  # Terms kept outside the tree (tools/kept_terms.sh), from a repository secret. A fork's pull
+  # request is given no secrets, so only there may they be missing, and the job says it did not
+  # run; everywhere else an empty secret fails it.
+  terms:
+    name: kept terms
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: no tracked line carries a term kept outside the tree
+        env:
+          PUBLICATION_TERMS: ${{ secrets.PUBLICATION_TERMS }}
+          PUBLICATION_TERMS_REQUIRED: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && '1' || '' }}
+        run: |
+          set -uo pipefail
+          bash tools/kept_terms.sh; rc=$?
+          case "$rc" in
+            0) echo "pass: $(git ls-files | wc -l) tracked files; no line carries one" ;;
+            3) echo "not run: no terms supplied (a fork's pull request is given no secrets)" ;;
+            *) exit "$rc" ;;
+          esac
+
   dco:
     name: DCO sign-off
     runs-on: ubuntu-24.04
@@ -328,7 +350,7 @@ jobs:
   gate:
     name: quality gate
     if: always()
-    needs: [test, cross-verify, fips, reuse, dco]
+    needs: [test, cross-verify, fips, reuse, terms, dco]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
