@@ -12,8 +12,6 @@ bytes, through OTP's `:crypto`. Four modules, each implementing core's `BeamMCP.
 behaviour (`sign/2`) and nothing else, a fifth for artifacts too large to hold whole, the wire
 shapes for a key held in AWS KMS, and a verifier for all of it:
 
-- **`BeamMCP.Signer.Ed25519`**: Ed25519 (RFC 8032), a 64-byte signature. Not available in
-  FIPS mode; see [On a FIPS host](#on-a-fips-host).
 - **`BeamMCP.Signer.ECDSAP384`**: ECDSA over P-384 with SHA-384 (FIPS 186-5), a 96-byte
   `r || s` signature: the FIPS-approved signature on a FIPS host, from a local key or a key in
   a KMS or an HSM.
@@ -31,42 +29,24 @@ shapes for a key held in AWS KMS, and a verifier for all of it:
 - **`BeamMCP.Signer.Verify`**: checks raw signatures under a policy that names every algorithm
   that must verify, and checks both carriers against the bytes they name; see
   [Verifying](#verifying) below.
+- **`BeamMCP.Signer.Ed25519`**: Ed25519 (RFC 8032), a 64-byte signature. Kept for hosts that
+  already sign with it, and not recommended for new use; see [Ed25519](#ed25519). Not available
+  in FIPS mode; see [On a FIPS host](#on-a-fips-host).
+
+**For new use: ML-DSA-87, and ECDSA P-384 where a classical signature is still needed.** The
+CNSA 2.0 algorithm suite lists ML-DSA-87 for signatures, and ECDSA P-384 from CNSA 1.0 for the
+transition; it lists no EdDSA. A host that wants both a post-quantum and a classical signature
+signs with both and verifies under a policy that requires both ([Verifying](#verifying)).
 
 **What the signers sign.** Exactly the bytes `BeamMCP.Connectome.Canonical.encode/2` produces, as
 `Canonical.signature/3` hands them over; the signature comes back beside them. Nothing else:
 no envelope byte moves, no verdict or receipt is added.
 
-## Ed25519
-
-**Who holds the key.** The host. It passes the 32-byte Ed25519 private key on every call, as
-a zero-arity function that returns it:
-
-```elixir
-{public_key, private_key} = :crypto.generate_key(:eddsa, :ed25519)   # or a key the host keeps
-
-{:ok, %{signature: sig}} =
-  BeamMCP.Connectome.Canonical.signature(graph, BeamMCP.Signer.Ed25519,
-    private_key: fn -> private_key end)
-
-true = :crypto.verify(:eddsa, :none, BeamMCP.Connectome.Canonical.encode!(graph), sig, [public_key, :ed25519])
-```
-
-**Why a function.** Options pass through the host's code and core's, and whatever prints
-them (an exception raised on a mistyped call, a debug log line, a crash report) prints a key
-passed as bytes, byte by byte. A function prints as `#Function<...>`. The 32 bytes themselves
-are still accepted; the function is the form that nothing printed can reveal. For the same
-reason nothing this module meets is raised: a mistyped call is answered
-`{:error, :bad_arguments}` (so is an improper list whose end comes before a `:private_key`
-entry), a key function that raises, throws or exits is answered
-`{:error, {:private_key, :unreadable}}`, and a refusal from `:crypto` is answered
-`{:error, :crypto_refused}`. The key function's own exception is dropped with it, so a host
-that wants it logged logs it inside that function, without the key.
-
 ## ML-DSA-87
 
 `BeamMCP.Signer.MLDSA87` signs pure ML-DSA-87 through the external interface with an empty
 context: the form RFC 9964 requires for COSE (algorithm -50). The host hands in two keys,
-each as bytes or, better, as a zero-arity function returning them:
+each as bytes or, better, as a zero-arity function returning them (why: [Ed25519](#ed25519), "Why a function", which holds for every signer here):
 
 ```elixir
 {:ok, %{signature: sig}} =
@@ -292,6 +272,38 @@ bytes that are not the ones a statement names come back as the profile's attachm
 names, as `:preimage_digest_mismatch`. A statement verifies as `:claim`, an envelope as
 `:verified_nonclaimed`. The strict decoder is held to the profile's decoding steps and to the
 shared vector set's encoding cases.
+
+## Ed25519
+
+**Not recommended for new use.** `BeamMCP.Signer.Ed25519` was this package's first signer and
+stays for hosts that already sign with it: nothing about it changes in 1.x, and it is not
+removed before 2.0. A new host signs with [ML-DSA-87](#ml-dsa-87), or with ECDSA P-384
+(`BeamMCP.Signer.ECDSAP384`) where a classical signature is still needed; the CNSA 2.0
+algorithm suite lists no EdDSA.
+
+**Who holds the key.** The host. It passes the 32-byte Ed25519 private key on every call, as
+a zero-arity function that returns it:
+
+```elixir
+{public_key, private_key} = :crypto.generate_key(:eddsa, :ed25519)   # or a key the host keeps
+
+{:ok, %{signature: sig}} =
+  BeamMCP.Connectome.Canonical.signature(graph, BeamMCP.Signer.Ed25519,
+    private_key: fn -> private_key end)
+
+true = :crypto.verify(:eddsa, :none, BeamMCP.Connectome.Canonical.encode!(graph), sig, [public_key, :ed25519])
+```
+
+**Why a function.** Options pass through the host's code and core's, and whatever prints
+them (an exception raised on a mistyped call, a debug log line, a crash report) prints a key
+passed as bytes, byte by byte. A function prints as `#Function<...>`. The 32 bytes themselves
+are still accepted; the function is the form that nothing printed can reveal. For the same
+reason nothing this module meets is raised: a mistyped call is answered
+`{:error, :bad_arguments}` (so is an improper list whose end comes before a `:private_key`
+entry), a key function that raises, throws or exits is answered
+`{:error, {:private_key, :unreadable}}`, and a refusal from `:crypto` is answered
+`{:error, :crypto_refused}`. The key function's own exception is dropped with it, so a host
+that wants it logged logs it inside that function, without the key.
 
 ## On a FIPS host
 

@@ -75,7 +75,7 @@ defmodule BeamMCP.Signer.Ed25519.MixProject do
       # LICENSES/Unicode-3.0.txt travels with lib/beam_mcp/signer/cose/unicode.ex, whose tables are
       # Unicode's data: the Unicode License v3 asks for its notice with every copy.
       files:
-        ~w(lib/**/*.ex mix.exs README.md CHANGELOG.md LICENSE NOTICE LICENSES/Unicode-3.0.txt)
+        ~w(lib/**/*.ex docs/cbom.cdx.json mix.exs README.md CHANGELOG.md LICENSE NOTICE LICENSES/Unicode-3.0.txt)
     ]
   end
 

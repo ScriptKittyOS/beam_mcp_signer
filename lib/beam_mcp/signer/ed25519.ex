@@ -3,8 +3,14 @@
 
 defmodule BeamMCP.Signer.Ed25519 do
   @moduledoc """
-  Ed25519 over the canonical bytes, through OTP's `:crypto`. The one signer that holds a key,
-  kept out of `beam_mcp` on purpose: core makes no signature of its own.
+  Ed25519 over the canonical bytes, through OTP's `:crypto`. Kept out of `beam_mcp` on
+  purpose, like every signer here: core makes no signature of its own.
+
+  **Not recommended for new use.** This was the package's first signer and stays for hosts that
+  already sign with it; it is not removed before 2.0. A new host signs with
+  `BeamMCP.Signer.MLDSA87`, or with `BeamMCP.Signer.ECDSAP384` where a classical signature is
+  still needed: the CNSA 2.0 algorithm suite lists ML-DSA-87 for signatures, and ECDSA P-384
+  from CNSA 1.0 for the transition, and lists no EdDSA.
 
   The host hands the key in on every call, under `:private_key` in the options it passes to
   `BeamMCP.Connectome.Canonical.signature/3`, best as a reference:

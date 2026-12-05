@@ -9,6 +9,12 @@ SPDX-License-Identifier: Apache-2.0
 
 ### Added
 
+- **`docs/cbom.cdx.json`, a cryptographic bill of materials, in the package.** A provisional
+  CycloneDX 1.6 document listing every algorithm the package hands OTP's `:crypto`: ML-DSA-87,
+  ECDSA P-384 with SHA-384, Ed25519, SHA-384, SHA-512 and SHAKE256, each with where it is
+  used, and each signature with whether it is for new use. A test holds the list to the
+  algorithm names under `lib/`.
+
 - **`tools/release_signature.exs verify` checks a revocation list.** Each run fetches the
   signed list of revoked release keys from `beam_mcp`'s `release-key-revocations` branch (one
   list for both packages, which share the keys) and refuses a release that verified under a
@@ -101,6 +107,17 @@ SPDX-License-Identifier: Apache-2.0
   script without `set -e`, on a script that makes a repository without clearing git's local
   variables, and on `cd "$(...)"` with an unchecked answer. CI is not affected: each job there
   runs on its own new virtual machine. Nothing in the package changes.
+
+### Deprecated
+
+- **`BeamMCP.Signer.Ed25519` is not recommended for new use.** It stays, unchanged, for hosts
+  that already sign with it, and is not removed before 2.0; no warning is emitted. A new host
+  signs with `BeamMCP.Signer.MLDSA87`, or with `BeamMCP.Signer.ECDSAP384` where a classical
+  signature is still needed: the CNSA 2.0 algorithm suite lists ML-DSA-87 for signatures, and
+  ECDSA P-384 from CNSA 1.0 for the transition, and lists no EdDSA. The README now leads with
+  those two, and its Ed25519 section, the module's documentation and the CBOM say so. How to
+  tell whether you are affected: your code names `BeamMCP.Signer.Ed25519`.
+
 
 ## [1.0.2] - 2026-12-03
 
