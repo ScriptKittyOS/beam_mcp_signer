@@ -1,0 +1,245 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "serialNumber": "urn:uuid:dc1b287e-cc7c-55ed-bb35-fbc895a6e60d",
+  "version": 1,
+  "metadata": {
+    "component": {
+      "type": "library",
+      "bom-ref": "beam_mcp_signer",
+      "name": "beam_mcp_signer",
+      "purl": "pkg:hex/beam_mcp_signer"
+    },
+    "properties": [
+      {
+        "name": "beam_mcp_signer:status",
+        "value": "provisional: kept in the tree and held by test/beam_mcp/signer/cbom_test.exs; revised when the CBOM minimum elements settle"
+      },
+      {
+        "name": "beam_mcp_signer:keys",
+        "value": "none held: every key is handed in by the host on each call, or held in the host's KMS"
+      }
+    ]
+  },
+  "components": [
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/ml-dsa-87",
+      "name": "ML-DSA-87",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "certificationLevel": [
+            "none"
+          ],
+          "cryptoFunctions": [
+            "sign",
+            "verify"
+          ],
+          "nistQuantumSecurityLevel": 5,
+          "parameterSetIdentifier": "87"
+        },
+        "oid": "2.16.840.1.101.3.4.3.19"
+      },
+      "properties": [
+        {
+          "name": "beam_mcp_signer:scope",
+          "value": "package: BeamMCP.Signer.MLDSA87, BeamMCP.Signer.COSE and BeamMCP.Signer.COSE.HashEnvelope sign; BeamMCP.Signer.Verify verifies; through OTP :crypto (OpenSSL 3.5 or later)"
+        },
+        {
+          "name": "beam_mcp_signer:crypto",
+          "value": "mldsa87"
+        },
+        {
+          "name": "beam_mcp_signer:new-use",
+          "value": "recommended: the signature the CNSA 2.0 algorithm suite lists"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/ecdsa-p384-sha384",
+      "name": "ECDSA P-384 with SHA-384",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "certificationLevel": [
+            "none"
+          ],
+          "cryptoFunctions": [
+            "sign",
+            "verify"
+          ],
+          "nistQuantumSecurityLevel": 0,
+          "curve": "secp384r1"
+        },
+        "oid": "1.2.840.10045.4.3.3"
+      },
+      "properties": [
+        {
+          "name": "beam_mcp_signer:scope",
+          "value": "package: BeamMCP.Signer.ECDSAP384 signs; BeamMCP.Signer.Verify verifies; through OTP :crypto (OpenSSL)"
+        },
+        {
+          "name": "beam_mcp_signer:crypto",
+          "value": "ecdsa secp384r1"
+        },
+        {
+          "name": "beam_mcp_signer:new-use",
+          "value": "recommended where a classical signature is still needed: CNSA 1.0's curve, for the transition"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/ed25519",
+      "name": "Ed25519",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "certificationLevel": [
+            "none"
+          ],
+          "cryptoFunctions": [
+            "sign",
+            "verify"
+          ],
+          "nistQuantumSecurityLevel": 0,
+          "curve": "Ed25519"
+        },
+        "oid": "1.3.101.112"
+      },
+      "properties": [
+        {
+          "name": "beam_mcp_signer:scope",
+          "value": "package: BeamMCP.Signer.Ed25519 signs and checks; through OTP :crypto (OpenSSL)"
+        },
+        {
+          "name": "beam_mcp_signer:crypto",
+          "value": "eddsa ed25519"
+        },
+        {
+          "name": "beam_mcp_signer:new-use",
+          "value": "not recommended: kept for hosts that already sign with it, not removed before 2.0; the CNSA 2.0 algorithm suite lists no EdDSA"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/sha-384",
+      "name": "SHA-384",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "hash",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "certificationLevel": [
+            "none"
+          ],
+          "cryptoFunctions": [
+            "digest"
+          ],
+          "nistQuantumSecurityLevel": 4,
+          "parameterSetIdentifier": "384"
+        },
+        "oid": "2.16.840.1.101.3.4.2.2"
+      },
+      "properties": [
+        {
+          "name": "beam_mcp_signer:scope",
+          "value": "package: the digest of the canonical bytes in a COSE statement (BeamMCP.Signer.COSE, checked by Verify), the COSE key thumbprint (COSE.Keys), the digest an ECDSA P-384 key in a KMS signs (ECDSAP384), and the hash envelope's payload hash on request (COSE.HashEnvelope); through OTP :crypto"
+        },
+        {
+          "name": "beam_mcp_signer:crypto",
+          "value": "sha384"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/sha-512",
+      "name": "SHA-512",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "hash",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "certificationLevel": [
+            "none"
+          ],
+          "cryptoFunctions": [
+            "digest"
+          ],
+          "nistQuantumSecurityLevel": 5,
+          "parameterSetIdentifier": "512"
+        },
+        "oid": "2.16.840.1.101.3.4.2.3"
+      },
+      "properties": [
+        {
+          "name": "beam_mcp_signer:scope",
+          "value": "package: the hash envelope's payload hash by default; through OTP :crypto"
+        },
+        {
+          "name": "beam_mcp_signer:crypto",
+          "value": "sha512"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/shake256",
+      "name": "SHAKE256",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "xof",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "generic",
+          "certificationLevel": [
+            "none"
+          ],
+          "cryptoFunctions": [
+            "digest"
+          ],
+          "nistQuantumSecurityLevel": 5
+        },
+        "oid": "2.16.840.1.101.3.4.2.12"
+      },
+      "properties": [
+        {
+          "name": "beam_mcp_signer:scope",
+          "value": "package: ML-DSA-87's external message representative (mu) for a key in a KMS; through OTP :crypto"
+        },
+        {
+          "name": "beam_mcp_signer:crypto",
+          "value": "shake256"
+        }
+      ]
+    }
+  ],
+  "dependencies": [
+    {
+      "ref": "beam_mcp_signer",
+      "dependsOn": [
+        "crypto/ml-dsa-87",
+        "crypto/ecdsa-p384-sha384",
+        "crypto/ed25519",
+        "crypto/sha-384",
+        "crypto/sha-512",
+        "crypto/shake256"
+      ]
+    }
+  ]
+}
