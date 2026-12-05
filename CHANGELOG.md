@@ -23,6 +23,21 @@ SPDX-License-Identifier: Apache-2.0
 
 ### Changed
 
+- **The verification page's blocks run in a directory of their own, and read no clone.**
+  The first block makes a directory under your home (`mktemp -d "$HOME/.release-check.XXXXXX"`)
+  and every block runs there; the tag check reads a repository the page makes in it and
+  fetches from the project's URL. The rebuild checks out the commit the signed tag names and
+  runs that commit's own `tools/release_tarball.sh`, where it ran the clone's; the release
+  signature tool is extracted from its checked commit into the same directory. A clone you
+  have (a fork, another branch, a tree others have written to) is not read, run or written,
+  where before the rebuild ran its script and every block wrote its files into it under fixed
+  names. The block that rebuilds an old release installs its Hex in that directory instead of
+  replacing your Elixir's. Measured: every block of `docs/verifying-releases.md` run as written against the
+  published 1.0.2, under bash and under sh, from a directory with a link under every name a
+  block writes; nothing was written through them, and both rebuilds give hex.pm's checksum.
+  How to tell whether you are affected: if you kept a clone for checking releases, the page no
+  longer uses it; remove the directories with `rm -rf "$HOME"/.release-check.*`.
+
 - **`tools/advisory_watch.exs` prints an entry it sets aside, rather than dropping it.** An
   advisory entry typed for another Hex package, one the registry had before the advisory was
   published, was dropped as being about that package, with no line. Anyone could have
